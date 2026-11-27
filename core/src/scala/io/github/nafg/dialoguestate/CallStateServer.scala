@@ -22,6 +22,7 @@ abstract class CallStateServer(
   trait ResultBase {
     def response(callInfo: CallInfo): Response
     def nextCallState: Option[CallState]
+    def mapNextCallState(f: CallState => CallState): Result
   }
 
   protected def errorResult(message: String): Result
@@ -52,13 +53,28 @@ abstract class CallStateServer(
     callState: CallState,
     queryParams: QueryParams
   ): ZIO[CallInfo, Either[String, Throwable], Result] = {
+    // Says why the answer was refused, then asks again, or, after the last allowed attempt, moves on
+    def refused(reason: String): UIO[Result] =
+      callState match {
+        case awaiting: CallState.AwaitingAnswer =>
+          val failedAttempts = awaiting.failedAttempts + 1
+          interpretTree(CallTree.afterRefusal(awaiting.callTree, reason, failedAttempts)).map(_.mapNextCallState {
+            case next: CallState.AwaitingAnswer if next.callTree eq awaiting.callTree =>
+              next.withFailedAttempts(failedAttempts)
+            case next                                                                 => next
+          })
+        case _                                  =>
+          interpretTree(CallTree.afterRefusal(callState.callTree, reason, failedAttempts = 0))
+      }
+
     def postHandle(callback: CallTree.Callback): ZIO[CallInfo, Right[Nothing, Throwable], Result] =
-      callback
-        .catchAll {
-          case Left(str)        => ZIO.succeed(CallTree.Say(str) &: CallTree.Pause() &: callState.callTree)
+      callback.foldZIO(
+        failure = {
+          case Left(reason)     => refused(reason)
           case Right(throwable) => ZIO.fail(Right(throwable))
-        }
-        .flatMap(interpretTree)
+        },
+        success = interpretTree
+      )
 
     def timeoutOrRetry[A](result: UIO[A]): ZIO[Any, Left[String, Nothing], A] =
       result.timeoutFail(Left("Please wait..."))(
@@ -76,22 +92,22 @@ abstract class CallStateServer(
         }
 
     callState match {
-      case CallState.Ready(tree)                                         => postHandle(ZIO.succeed(tree))
-      case CallState.AwaitingDigits(tree)                                =>
+      case CallState.Ready(tree)                                            => postHandle(ZIO.succeed(tree))
+      case CallState.AwaitingDigits(tree, _)                                =>
         postHandle(
           ZIO
             .getOrFailWith(Left("Nothing entered"))(gatherResult(queryParams))
             .flatMap(tree.handle)
         )
-      case CallState.AwaitingPayment(tree)                               =>
+      case CallState.AwaitingPayment(tree)                                  =>
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
-      case CallState.AwaitingRecording(tree, recording)                  =>
+      case CallState.AwaitingRecording(tree, recording, _)                  =>
         recording.terminator.succeed(recordingTerminator(queryParams)) *>
           awaitRecording(recording.url.await <*> recording.terminator.await) { case (url, terminator) =>
             tree.handle(url, terminator)
           }
-      case CallState.AwaitingTranscribedRecording(tree, recording, text) =>
+      case CallState.AwaitingTranscribedRecording(tree, recording, text, _) =>
         val awaitText = if (isCallOver(queryParams)) text.await.timeout(10.seconds).map(_.flatten) else text.await
         recording.terminator.succeed(recordingTerminator(queryParams)) *>
           awaitRecording(recording.url.await <*> awaitText <*> recording.terminator.await) {
