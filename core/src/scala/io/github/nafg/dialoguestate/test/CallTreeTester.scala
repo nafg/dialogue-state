@@ -38,14 +38,34 @@ object CallTreeTester {
     /** The call is ready to proceed with the given CallTree */
     case class Ready(callTree: CallTree) extends CallState
 
+    /** The call is waiting for the caller's answer to a question; `failedAttempts` of their answers have been refused
+      */
+    sealed trait AwaitingAnswer extends CallState {
+      def question: CallTree
+      def failedAttempts: Int
+      def withFailedAttempts(failedAttempts: Int): AwaitingAnswer
+    }
+
     /** The call is waiting for digits input */
-    case class AwaitingDigits(gather: CallTree.Gather.Base, message: List[Node]) extends CallState
+    case class AwaitingDigits(gather: CallTree.Gather.Base, message: List[Node], failedAttempts: Int = 0)
+        extends AwaitingAnswer {
+      override def question: CallTree.Gather.Base                          = gather
+      override def withFailedAttempts(failedAttempts: Int): AwaitingDigits = copy(failedAttempts = failedAttempts)
+    }
 
     /** The call is waiting for a recording to complete */
-    case class AwaitingRecording(record: CallTree.Record) extends CallState
+    case class AwaitingRecording(record: CallTree.Record, failedAttempts: Int = 0) extends AwaitingAnswer {
+      override def question: CallTree.Record                                  = record
+      override def withFailedAttempts(failedAttempts: Int): AwaitingRecording = copy(failedAttempts = failedAttempts)
+    }
 
     /** The call is waiting for a recording to complete */
-    case class AwaitingTranscribedRecording(record: CallTree.Record.Transcribed) extends CallState
+    case class AwaitingTranscribedRecording(record: CallTree.Record.Transcribed, failedAttempts: Int = 0)
+        extends AwaitingAnswer {
+      override def question: CallTree.Record.Transcribed                                 = record
+      override def withFailedAttempts(failedAttempts: Int): AwaitingTranscribedRecording =
+        copy(failedAttempts = failedAttempts)
+    }
 
     /** The call is waiting for payment to complete */
     case class AwaitingPayment(pay: CallTree.Pay) extends CallState
@@ -55,11 +75,21 @@ object CallTreeTester {
 
     def apply(record: CallTree.Record)             = AwaitingRecording(record)
     def apply(record: CallTree.Record.Transcribed) = AwaitingTranscribedRecording(record)
-    def apply(pay: CallTree.Pay)                   = AwaitingPayment(pay)
+
+    def apply(pay: CallTree.Pay) = AwaitingPayment(pay)
   }
 
-  /** Internal state combining call state and accumulated nodes */
-  private case class State(callState: CallState, accumulatedNodes: List[Node])
+  /** Internal state combining call state and accumulated nodes.
+    *
+    * @param refusedQuestion
+    *   the question whose answer was just refused, and how many times; when the call next waits on it, it carries that
+    *   count
+    */
+  private case class State(
+    callState: CallState,
+    accumulatedNodes: List[Node],
+    refusedQuestion: Option[(CallTree, Int)] = None
+  )
 
   /** Default CallInfo instance for testing */
   case class UnexpectedStateException(callId: String, expectationDescription: String, actualState: CallState)
@@ -168,15 +198,45 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
   /** Get the current state of the call */
   def currentState: UIO[CallTreeTester.CallState] = stateRef.get.map(_.callState)
 
-  private def interpretTree(callTree: CallTree, accNodes: List[CallTreeTester.Node]) =
+  private def interpretTree(
+    callTree: CallTree,
+    accNodes: List[CallTreeTester.Node],
+    refusedQuestion: Option[(CallTree, Int)]
+  ) =
     CallTreeTester
       .interpretTree(callInfo, callTree, accNodes)
       .map { case (maybeCallState, nodes) =>
-        CallTreeTester.State(maybeCallState.getOrElse(CallTreeTester.CallState.Ended), nodes)
+        val callState = (maybeCallState, refusedQuestion) match {
+          case (Some(awaiting: CallTreeTester.CallState.AwaitingAnswer), Some((question, failedAttempts)))
+              if awaiting.question eq question =>
+            awaiting.withFailedAttempts(failedAttempts)
+          case (other, _) => other.getOrElse(CallTreeTester.CallState.Ended)
+        }
+        CallTreeTester.State(callState, nodes)
       }
 
   private def update(state: CallTreeTester.State)         = stateRef.set(state).as(state.callState)
-  private def update(callState: CallTreeTester.CallState) = stateRef.update(_.copy(callState = callState))
+  private def update(callState: CallTreeTester.CallState) =
+    stateRef.update(_.copy(callState = callState, refusedQuestion = None))
+
+  /** Runs the handler of the answer to `awaiting`'s question, and moves on to what follows it */
+  private def answer(
+    awaiting: CallTreeTester.CallState.AwaitingAnswer
+  )(callback: CallTree.Callback): Task[CallTreeTester.CallState] =
+    callback
+      .provideEnvironment(ZEnvironment(callInfo))
+      .unright
+      .flatMap {
+        case Right(callTree) =>
+          update(CallTreeTester.CallState.Ready(callTree)).as(CallTreeTester.CallState.Ready(callTree))
+        case Left(reason)    =>
+          val failedAttempts = awaiting.failedAttempts + 1
+          val next           =
+            CallTreeTester.CallState.Ready(CallTree.afterRefusal(awaiting.question, reason, failedAttempts))
+          stateRef
+            .update(_.copy(callState = next, refusedQuestion = Some(awaiting.question -> failedAttempts)))
+            .as(next)
+      }
 
   /** Advances the call to the next state */
   private def advance: Task[CallTreeTester.CallState] =
@@ -184,7 +244,7 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
       .flatMap { state =>
         state.callState match {
           case CallTreeTester.CallState.Ready(callTree) =>
-            interpretTree(callTree, state.accumulatedNodes)
+            interpretTree(callTree, state.accumulatedNodes, state.refusedQuestion)
               .flatMap(update)
           case other                                    =>
             ZIO.succeed(other)
@@ -207,10 +267,9 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
   /** Expects that the call is waiting for digits and enters the specified digits
     */
   def sendDigits(digits: String): Task[CallTreeTester.CallState] = ZIO.logAnnotate("callId", callId) {
-    sendToAwaitingState("AwaitingDigits state") { case CallTreeTester.CallState.AwaitingDigits(gather, _) =>
-      CallTreeTester
-        .evalCallback(callInfo, gather)(_.handle(digits))
-        .tap(update)
+    sendToAwaitingState("AwaitingDigits state") {
+      case awaiting @ CallTreeTester.CallState.AwaitingDigits(gather, _, _) =>
+        answer(awaiting)(gather.handle(digits))
     } <*
       ZIO.logInfo(s" 🔢 Sent digits: ${CallTreeTester.highlight(digits)}")
   }
@@ -221,10 +280,9 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
     recordingURL: URL,
     terminator: Option[RecordingResult.Terminator] = None
   ): Task[CallTreeTester.CallState] = ZIO.logAnnotate("callId", callId) {
-    sendToAwaitingState("AwaitingRecording state") { case CallTreeTester.CallState.AwaitingRecording(record) =>
-      CallTreeTester
-        .evalCallback(callInfo, record)(_.handle(recordingURL, terminator))
-        .tap(update)
+    sendToAwaitingState("AwaitingRecording state") {
+      case awaiting @ CallTreeTester.CallState.AwaitingRecording(record, _) =>
+        answer(awaiting)(record.handle(recordingURL, terminator))
     } <*
       ZIO.logInfo(s" 🎤 Sent recording: ${CallTreeTester.highlight(recordingURL.encode)}")
   }
@@ -236,10 +294,8 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
     terminator: Option[RecordingResult.Terminator] = None
   ): Task[CallTreeTester.CallState] = ZIO.logAnnotate("callId", callId) {
     sendToAwaitingState("AwaitingTranscribedRecording state") {
-      case CallTreeTester.CallState.AwaitingTranscribedRecording(record) =>
-        CallTreeTester
-          .evalCallback(callInfo, record)(_.handle(recordingURL, transcriptionText, terminator))
-          .tap(update)
+      case awaiting @ CallTreeTester.CallState.AwaitingTranscribedRecording(record, _) =>
+        answer(awaiting)(record.handle(recordingURL, transcriptionText, terminator))
     } <*
       ZIO.logInfo(s" 🎤 Sent transcribed recording: ${CallTreeTester.highlight(recordingURL.encode)}")
   }
@@ -301,19 +357,19 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
         state <- stateRef.get
         found <- {
           state.callState match {
-            case CallTreeTester.CallState.Ready(callTree)            =>
-              interpretTree(callTree, state.accumulatedNodes)
+            case CallTreeTester.CallState.Ready(callTree)               =>
+              interpretTree(callTree, state.accumulatedNodes, state.refusedQuestion)
                 .flatMap { nextState =>
                   processText(nextState.accumulatedNodes)
                     .tap(found => update(nextState.copy(accumulatedNodes = found.remaining)))
                 }
-            case _ if state.accumulatedNodes.nonEmpty                =>
+            case _ if state.accumulatedNodes.nonEmpty                   =>
               processText(state.accumulatedNodes)
                 .tap(found => update(state.copy(accumulatedNodes = found.remaining)))
-            case CallTreeTester.CallState.AwaitingDigits(_, message) =>
+            case CallTreeTester.CallState.AwaitingDigits(_, message, _) =>
               processText(message)
                 .tap(found => update(state.copy(accumulatedNodes = found.remaining)))
-            case other                                               =>
+            case other                                                  =>
               ZIO.fail(CallTreeTester.UnexpectedStateException(callId, s"to hear '$description'", other))
           }
         }
