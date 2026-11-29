@@ -72,7 +72,8 @@ object TagsTest extends ZIOSpecDefault {
       assertTrue(
         render(node) ==
           """<Record maxLength="60" finishOnKey="#" recordingStatusCallback="https://example.com/recording-status" """ +
-          """action="https://example.com/base"></Record>"""
+          """action="https://example.com/base" transcription="true" """ +
+          """transcriptionCallback="https://example.com/transcribe-callback"></Record>"""
       )
     },
     test("Record with silence timeout") {
