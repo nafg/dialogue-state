@@ -280,27 +280,27 @@ object TwilioBaseCallStateServer {
     }
 
     abstract class Transcribed(path: Path) extends StatusRoute("recording", path) {
-      override type State = Promise[String, RecordingResult.Data.Transcribed]
-      override def extractState = { case CallState.AwaitingTranscribedRecording(_, promise) => promise }
+      override type State = CallState.AwaitingTranscribedRecording
+      override def extractState = { case state: CallState.AwaitingTranscribedRecording => state }
     }
 
     class UntranscribedRecordingStatusRoute(path: Path) extends StatusRoute("recording", path) with RecordingStatus {
-      override type State = Promise[String, RecordingResult.Data.Untranscribed]
+      override type State = CallState.AwaitingRecording
 
-      override def extractState = { case CallState.AwaitingRecording(_, promise) => promise }
+      override def extractState = { case state: CallState.AwaitingRecording => state }
 
-      override def handle(status: Status, promise: State) =
+      override def handle(status: Status, state: State) =
         status.recordingUrl match {
-          case Some(url) => promise.succeed(RecordingResult.Data.Untranscribed(url))
-          case None      => promise.fail("Recording failed. Please try again.")
+          case Some(url) => state.data.succeed(RecordingResult.Data.Untranscribed(url))
+          case None      => state.data.fail("Recording failed. Please try again.")
         }
     }
 
     class TranscribedRecordingStatusRoute(path: Path) extends Transcribed(path) with RecordingStatus {
-      override def handle(status: Status, promise: State) =
+      override def handle(status: Status, state: State) =
         status.recordingUrl match {
           case Some(_) => ZIO.succeed(false)
-          case None    => promise.fail("Recording failed. Please try again.")
+          case None    => state.data.fail("Recording failed. Please try again.")
         }
     }
 
@@ -310,8 +310,8 @@ object TwilioBaseCallStateServer {
       override def callSid(status: Status) = status.callSid
       override def endpoint                = baseEndpoint.in[TwilioBaseCallStateServer.TranscriptionStatus]
 
-      override def handle(status: Status, promise: State): UIO[Boolean] =
-        promise.succeed(RecordingResult.Data.Transcribed(status.recordingUrl, status.transcriptionText))
+      override def handle(status: Status, state: State): UIO[Boolean] =
+        state.data.succeed(RecordingResult.Data.Transcribed(status.recordingUrl, status.transcriptionText))
     }
   }
 }
