@@ -25,6 +25,8 @@ private object Tags {
   private val action                  = attr("action")
   private val maxLength               = attr("maxLength")
   private val recordingStatusCallback = attr("recordingStatusCallback")
+  private val transcription           = attr("transcription")
+  private val transcriptionCallback   = attr("transcriptionCallback")
 
   private val Redirect = TypedTag[String]("Redirect", modifiers = Nil, void = false)
 
@@ -32,11 +34,11 @@ private object Tags {
 
   def fromNode(node: Node, baseUrl: URL): Frag =
     node match {
-      case Node.Pause(len)                                                     => Pause(length := len)()
-      case Node.Play(url)                                                      => Play(url.encode)
-      case Node.Redirect(url)                                                  => Redirect(url.encode)
-      case Node.Say(text, v)                                                   => Say(voice := v.value, text)
-      case gather @ Node.Gather(actionOnEmptyResult, finishOn, maxLen, to)     =>
+      case Node.Pause(len)                                                                => Pause(length := len)()
+      case Node.Play(url)                                                                 => Play(url.encode)
+      case Node.Redirect(url)                                                             => Redirect(url.encode)
+      case Node.Say(text, v)                                                              => Say(voice := v.value, text)
+      case gather @ Node.Gather(actionOnEmptyResult, finishOn, maxLen, to)                =>
         val gatherVerb =
           Gather(finishOnKey := finishOn.iterator.mkString, maxLen.map(numDigits := _), timeout := to)(
             gather.children.map(fromNode(_, baseUrl))*
@@ -44,15 +46,16 @@ private object Tags {
         if (actionOnEmptyResult) gatherVerb
         else
           frag(gatherVerb, fromNode(Node.Redirect(baseUrl), baseUrl))
-      case Node.Record(finishOn, maxLen, silenceTimeout, recordingStatusCB, _) =>
+      case Node.Record(finishOn, maxLen, silenceTimeout, recordingStatusCB, transcribeCB) =>
         Record(
           maxLen.map(maxLength := _),
           silenceTimeout.map(timeout := _),
           finishOnKey             := finishOn.mkString,
           recordingStatusCallback := recordingStatusCB.encode,
-          action                  := baseUrl.encode
+          action                  := baseUrl.encode,
+          transcribeCB.map(url => modifier(transcription := "true", transcriptionCallback := url.encode))
         )
-      case _: Node.Pay                                                         =>
+      case _: Node.Pay                                                                    =>
         throw new UnsupportedOperationException("Payment processing not supported by Telnyx")
     }
 
