@@ -78,7 +78,7 @@ object CallTreeTester {
 
   /** Converts a CallTree.NoContinuation to a list of Nodes */
   private def toNodes(noCont: CallTree.NoContinuation): List[Node] = noCont match {
-    case CallTree.Pause(length)                      => List(Node.Pause)
+    case CallTree.Pause(_)                           => List(Node.Pause)
     case CallTree.Say(text)                          => List(Node.Say(text))
     case CallTree.Play(url)                          => List(Node.Play)
     case CallTree.Sequence.NoContinuationOnly(elems) => elems.flatMap(toNodes)
