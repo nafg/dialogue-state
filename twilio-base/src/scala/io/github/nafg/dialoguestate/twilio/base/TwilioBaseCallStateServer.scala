@@ -82,6 +82,7 @@ abstract class TwilioBaseCallStateServer(
     Node.Record(
       finishOnKey = record.finishOnKey,
       maxLength = record.maxLength.map(_.toSeconds.toInt),
+      silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
       recordingStatusCallback = URL(transcribedRecordingStatusCallbackType.path),
       transcribeCallback = Some(URL(transcriptionCallbackType.path))
     )
@@ -105,6 +106,7 @@ abstract class TwilioBaseCallStateServer(
           Node.Record(
             finishOnKey = record.finishOnKey,
             maxLength = record.maxLength.map(_.toSeconds.toInt),
+            silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
             recordingStatusCallback = URL(untranscribedRecordingStatusCallbackType.path),
             transcribeCallback = None
           )

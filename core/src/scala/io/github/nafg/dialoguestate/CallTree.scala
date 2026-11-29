@@ -157,16 +157,35 @@ object CallTree {
     abstract class PaymentMethod(description: String) extends Pay("payment-method", description)
   }
 
-  abstract class Record(val maxLength: Option[Duration] = None, val finishOnKey: Set[DTMF] = Set('#'))
-      extends CallTree.HasContinuation {
+  /** @param silenceTimeout
+    *   How long the caller may stay silent before the recording ends (on Telnyx, only after they start speaking).
+    *   Providers take whole seconds, so it is rounded down. Zero, which includes anything under a second, means silence
+    *   never ends the recording, on Twilio and Telnyx alike. `None` leaves it to the provider: 5 seconds on Twilio,
+    *   never on Telnyx.
+    */
+  abstract class Record(
+    val maxLength: Option[Duration] = None,
+    val finishOnKey: Set[DTMF] = Set('#'),
+    val silenceTimeout: Option[Duration] = None
+  ) extends CallTree.HasContinuation {
     def handle(recordingUrl: URL, terminator: Option[RecordingResult.Terminator]): Callback
 
     final def handle(result: RecordingResult.Untranscribed): Callback =
       handle(result.data.recordingUrl, result.terminator)
   }
-  object Record                        {
-    abstract class Transcribed(val maxLength: Option[Duration] = None, val finishOnKey: Set[DTMF] = Set('#'))
-        extends CallTree.HasContinuation {
+  object Record {
+
+    /** @param silenceTimeout
+      *   How long the caller may stay silent before the recording ends (on Telnyx, only after they start speaking).
+      *   Providers take whole seconds, so it is rounded down. Zero, which includes anything under a second, means
+      *   silence never ends the recording, on Twilio and Telnyx alike. `None` leaves it to the provider: 5 seconds on
+      *   Twilio, never on Telnyx.
+      */
+    abstract class Transcribed(
+      val maxLength: Option[Duration] = None,
+      val finishOnKey: Set[DTMF] = Set('#'),
+      val silenceTimeout: Option[Duration] = None
+    ) extends CallTree.HasContinuation {
       def handle(
         recordingUrl: URL,
         transcriptionText: Option[String],

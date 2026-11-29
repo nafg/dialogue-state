@@ -41,6 +41,7 @@ object TagsTest extends ZIOSpecDefault {
       val node = Node.Record(
         maxLength = Some(60),
         finishOnKey = Set(DTMF('#')),
+        silenceTimeout = None,
         recordingStatusCallback = url"https://example.com/recording-status",
         transcribeCallback = None
       )
@@ -54,6 +55,7 @@ object TagsTest extends ZIOSpecDefault {
       val node = Node.Record(
         maxLength = Some(60),
         finishOnKey = Set(DTMF('#')),
+        silenceTimeout = None,
         recordingStatusCallback = url"https://example.com/recording-status",
         transcribeCallback = Some(url"https://example.com/transcribe-callback")
       )
@@ -63,6 +65,16 @@ object TagsTest extends ZIOSpecDefault {
           """ transcribe="true" transcribeCallback="https://example.com/transcribe-callback">""" +
           """</Record>"""
       )
+    },
+    test("Record with silence timeout") {
+      val node = Node.Record(
+        maxLength = Some(60),
+        finishOnKey = Set(DTMF('#')),
+        silenceTimeout = Some(7),
+        recordingStatusCallback = url"https://example.com/recording-status",
+        transcribeCallback = None
+      )
+      assertTrue(render(node).contains("""timeout="7""""))
     },
     test("Pay without connector") {
       val node = Node.Pay(paymentConnector = None, description = "Payment for order #12345", tokenType = "one-time")(

@@ -41,6 +41,7 @@ object Node {
   case class Record(
     finishOnKey: Set[DTMF],
     maxLength: Option[Int],
+    silenceTimeout: Option[Int],
     recordingStatusCallback: URL,
     transcribeCallback: Option[URL]
   ) extends Node
