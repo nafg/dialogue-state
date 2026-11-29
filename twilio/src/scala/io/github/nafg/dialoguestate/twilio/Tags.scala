@@ -46,9 +46,9 @@ private object Tags {
 
   def fromNode(node: Node): Tag =
     node match {
-      case Node.Pause(len)                                                      => Pause(length := len)()
-      case Node.Play(url)                                                       => Play(url.encode)
-      case pay @ Node.Pay(desc, payMaxAttempts, connector, payTimeout, tokType) =>
+      case Node.Pause(len)                                                                => Pause(length := len)()
+      case Node.Play(url)                                                                 => Play(url.encode)
+      case pay @ Node.Pay(desc, payMaxAttempts, connector, payTimeout, tokType)           =>
         Pay(
           description := desc,
           connector.map(paymentConnector := _),
@@ -64,18 +64,19 @@ private object Tags {
             prompt.errorType.headOption.map(errorType := _)
           )(prompt.children.map(fromNode))
         }*)
-      case Node.Redirect(url)                                                   => Redirect(url.encode)
-      case Node.Say(text, v)                                                    => Say(voice := v.value, text)
-      case gather @ Node.Gather(actionOnEmpty, finishOn, maxLen, to)            =>
+      case Node.Redirect(url)                                                             => Redirect(url.encode)
+      case Node.Say(text, v)                                                              => Say(voice := v.value, text)
+      case gather @ Node.Gather(actionOnEmpty, finishOn, maxLen, to)                      =>
         Gather(
           actionOnEmptyResult := actionOnEmpty,
           finishOnKey         := finishOn.mkString,
           maxLen.map(numDigits := _),
           timeout             := to
         )(gather.children.map(fromNode)*)
-      case Node.Record(finishOn, maxLen, recordingStatusCB, transcribeCB)       =>
+      case Node.Record(finishOn, maxLen, silenceTimeout, recordingStatusCB, transcribeCB) =>
         Record(
           maxLen.map(maxLength := _),
+          silenceTimeout.map(timeout := _),
           finishOnKey             := finishOn.mkString,
           recordingStatusCallback := recordingStatusCB.encode,
           transcribeCB match {

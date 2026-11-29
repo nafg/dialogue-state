@@ -55,7 +55,7 @@ object HtmlUi {
           <.button(^.`type` := "submit")("Submit")
         )
       )
-    case Node.Record(_, _, recordingStatusCallback, transcribeCallback)             =>
+    case Node.Record(_, _, _, recordingStatusCallback, transcribeCallback)          =>
       <.form(
         callParamsFields(info),
         <.button(
