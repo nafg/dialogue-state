@@ -1,6 +1,13 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended"],
+  packageRules: [
+    {
+      // A library's Scala 3 version is the oldest its users can be on, so stay on the LTS line
+      matchPackageNames: ["org.scala-lang:scala3-compiler_3"],
+      allowedVersions: "/^3\\.9\\./"
+    }
+  ],
   customManagers: [
     {
       customType: "jsonata",
@@ -17,7 +24,16 @@
       fileFormat: "yaml",
       fileMatch: "bleep.yaml",
       matchStrings: [
-        'projects.*.dependencies.(module ? module : $).[$match($, /(.*):([^:]*)/)].{"depName": $replace(groups[0], /::(.*)/, ":$1_2.13"), "currentValue": groups[1]}'
+        '$append(projects.*.dependencies, templates.*.dependencies).(module ? module : $).[$match($, /(.*):([^:]*)/)].{"depName": $replace(groups[0], /::(.*)/, ":$1_2.13"), "currentValue": groups[1]}'
+      ],
+      datasourceTemplate: "maven",
+    },
+    {
+      customType: "jsonata",
+      fileFormat: "yaml",
+      fileMatch: "bleep.yaml",
+      matchStrings: [
+        'templates.*.scala.version.{"depName": $substringBefore($, ".") = "3" ? "org.scala-lang:scala3-compiler_3" : "org.scala-lang:scala-compiler", "currentValue": $}'
       ],
       datasourceTemplate: "maven",
     }
