@@ -1,41 +1,50 @@
 {
-  $schema: "https://docs.renovatebot.com/renovate-schema.json",
-  extends: ["config:recommended"],
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+  ],
   packageRules: [
     {
-      // A library's Scala 3 version is the oldest its users can be on, so stay on the LTS line
-      matchPackageNames: ["org.scala-lang:scala3-compiler_3"],
-      allowedVersions: "/^3\\.9\\./"
-    }
+      matchPackageNames: [
+        'org.scala-lang:scala3-compiler_3',
+      ],
+      allowedVersions: '/^3\\.9\\./',
+    },
   ],
   customManagers: [
     {
-      customType: "jsonata",
-      fileFormat: "yaml",
-      fileMatch: "bleep.yaml",
-      matchStrings: [
-        '{"currentValue": $."$version"}'
+      customType: 'jsonata',
+      fileFormat: 'yaml',
+      managerFilePatterns: [
+        '/bleep.yaml/',
       ],
-      datasourceTemplate: "maven",
-      depNameTemplate: "build.bleep:bleep-core_3"
+      matchStrings: [
+        '{"currentValue": $."$version"}',
+      ],
+      datasourceTemplate: 'maven',
+      depNameTemplate: 'build.bleep:bleep-core_3',
     },
     {
-      customType: "jsonata",
-      fileFormat: "yaml",
-      fileMatch: "bleep.yaml",
-      matchStrings: [
-        '$append(projects.*.dependencies, templates.*.dependencies).(module ? module : $).[$match($, /(.*):([^:]*)/)].{"depName": $replace(groups[0], /::(.*)/, ":$1_2.13"), "currentValue": groups[1]}'
+      customType: 'jsonata',
+      fileFormat: 'yaml',
+      managerFilePatterns: [
+        '/bleep.yaml/',
       ],
-      datasourceTemplate: "maven",
+      matchStrings: [
+        '$append(projects.*.dependencies, templates.*.dependencies).(module ? module : $).[$match($, /(.*):([^:]*)/)].{"depName": $replace(groups[0], /::(.*)/, ":$1_2.13"), "currentValue": groups[1]}',
+      ],
+      datasourceTemplate: 'maven',
     },
     {
-      customType: "jsonata",
-      fileFormat: "yaml",
-      fileMatch: "bleep.yaml",
-      matchStrings: [
-        'templates.*.scala.version.{"depName": $substringBefore($, ".") = "3" ? "org.scala-lang:scala3-compiler_3" : "org.scala-lang:scala-compiler", "currentValue": $}'
+      customType: 'jsonata',
+      fileFormat: 'yaml',
+      managerFilePatterns: [
+        '/bleep.yaml/',
       ],
-      datasourceTemplate: "maven",
-    }
-  ]
+      matchStrings: [
+        'templates.*.scala.version.{"depName": $substringBefore($, ".") = "3" ? "org.scala-lang:scala3-compiler_3" : "org.scala-lang:scala-compiler", "currentValue": $}',
+      ],
+      datasourceTemplate: 'maven',
+    },
+  ],
 }
