@@ -49,7 +49,7 @@ templates:
       strict: true
   template-common-test:
     dependencies:
-    - dev.zio::zio-test-sbt:2.1.20
+    - dev.zio::zio-test-sbt:2.1.27
     - dev.zio::zio-test:2.1.27
     extends: template-cross-all
     isTestProject: true
