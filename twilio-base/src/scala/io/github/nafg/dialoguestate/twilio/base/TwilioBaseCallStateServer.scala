@@ -25,16 +25,16 @@ abstract class TwilioBaseCallStateServer(
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService
 ) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService) {
 
-  protected val untranscribedRecordingStatusCallbackType =
-    new TwilioBaseCallStateServer.CallbackType.UntranscribedRecordingStatusCallbackType(
+  protected val untranscribedRecordingStatusRoute =
+    new TwilioBaseCallStateServer.StatusRoute.UntranscribedRecordingStatusRoute(
       rootPath / "recordingStatusCallbackUntranscribed"
     )
-  protected val transcribedRecordingStatusCallbackType   =
-    new TwilioBaseCallStateServer.CallbackType.TranscribedRecordingStatusCallbackType(
+  protected val transcribedRecordingStatusRoute   =
+    new TwilioBaseCallStateServer.StatusRoute.TranscribedRecordingStatusRoute(
       rootPath / "recordingStatusCallbackTranscribed"
     )
-  protected val transcriptionCallbackType                =
-    new TwilioBaseCallStateServer.CallbackType.TranscriptionCallbackType(rootPath / "transcriptionStatusCallback")
+  protected val transcriptionStatusRoute          =
+    new TwilioBaseCallStateServer.StatusRoute.TranscriptionStatusRoute(rootPath / "transcriptionStatusCallback")
 
   override type CallsStates = CallsStatesBase
 
@@ -83,8 +83,8 @@ abstract class TwilioBaseCallStateServer(
       finishOnKey = record.finishOnKey,
       maxLength = record.maxLength.map(_.toSeconds.toInt),
       silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
-      recordingStatusCallback = URL(transcribedRecordingStatusCallbackType.path),
-      transcribeCallback = Some(URL(transcriptionCallbackType.path))
+      recordingStatusCallback = URL(transcribedRecordingStatusRoute.path),
+      transcribeCallback = Some(URL(transcriptionStatusRoute.path))
     )
 
   protected def toNode(pay: CallTree.Pay): Node.Pay
@@ -107,7 +107,7 @@ abstract class TwilioBaseCallStateServer(
             finishOnKey = record.finishOnKey,
             maxLength = record.maxLength.map(_.toSeconds.toInt),
             silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
-            recordingStatusCallback = URL(untranscribedRecordingStatusCallbackType.path),
+            recordingStatusCallback = URL(untranscribedRecordingStatusRoute.path),
             transcribeCallback = None
           )
         for {
@@ -149,29 +149,13 @@ abstract class TwilioBaseCallStateServer(
   ): IO[String, RecordingResult.Transcribed] =
     recordingResultFromPromise(queryParams, promise)
 
-  override protected def verifiedEndpoints(callsStates: CallsStates) = {
-    def route(callbackType: TwilioBaseCallStateServer.CallbackType, callsStates: CallsStates) =
-      callbackType.endpoint.implement { status =>
-        val sid = callbackType.callSid(status)
-        for {
-          states    <- callsStates.states.get
-          maybeState = states.get(sid)
-          _         <- ZIO.logDebug(s"Call $sid state: $maybeState")
-          callState <- ZIO.getOrFailWith(s"Call $sid not found")(maybeState)
-          state     <- ZIO
-                         .whenCase(callState)(callbackType.extractState.andThen(ZIO.succeed(_)))
-                         .someOrFail(s"Call $sid was not awaiting a ${callbackType.noun}")
-          updated   <- callbackType.handle(status, state)
-        } yield s"updated=$updated"
-      }
-
+  override protected def verifiedEndpoints(callsStates: CallsStates) =
     super.verifiedEndpoints(callsStates) ++
       Routes(
-        route(untranscribedRecordingStatusCallbackType, callsStates),
-        route(transcribedRecordingStatusCallbackType, callsStates),
-        route(transcriptionCallbackType, callsStates)
+        untranscribedRecordingStatusRoute.route(callsStates.states),
+        transcribedRecordingStatusRoute.route(callsStates.states),
+        transcriptionStatusRoute.route(callsStates.states)
       )
-  }
 }
 object TwilioBaseCallStateServer {
   private val urlSchema: Schema[URL] =
@@ -238,7 +222,7 @@ object TwilioBaseCallStateServer {
       )
   }
 
-  abstract class CallbackType(val noun: String, val path: Path) {
+  abstract class StatusRoute(val noun: String, val path: Path) {
     type Status
     type State
 
@@ -254,8 +238,27 @@ object TwilioBaseCallStateServer {
         .outError[String](Status.NotFound)
 
     def endpoint: Endpoint[Unit, Status, String, String, AuthType.None]
+
+    /** Serves this endpoint. Each status received is passed to `handle`, along with what `extractState` extracts from
+      * the state of the status's call in `callsStates`. Responds 404 with the failure message if that call is unknown,
+      * `extractState` rejects its state, or `handle` fails.
+      */
+    def route(callsStates: Ref[Map[String, CallState]]): Route[Any, Nothing] =
+      endpoint.implement { status =>
+        val sid = callSid(status)
+        for {
+          states    <- callsStates.get
+          maybeState = states.get(sid)
+          _         <- ZIO.logDebug(s"Call $sid state: $maybeState")
+          callState <- ZIO.getOrFailWith(s"Call $sid not found")(maybeState)
+          state     <- ZIO
+                         .whenCase(callState)(extractState.andThen(ZIO.succeed(_)))
+                         .someOrFail(s"Call $sid was not awaiting a $noun")
+          updated   <- handle(status, state)
+        } yield s"updated=$updated"
+      }
   }
-  object CallbackType                                           {
+  object StatusRoute                                           {
     private implicit val queryParamsFromStringSchema: Schema[QueryParams] =
       Schema[String]
         .transformOrFail[Form](
@@ -270,20 +273,18 @@ object TwilioBaseCallStateServer {
           .fromBinaryCodec(TextBinaryCodec.fromSchema[A])
       )
 
-    trait RecordingStatus extends CallbackType {
+    trait RecordingStatus extends StatusRoute {
       override type Status = TwilioBaseCallStateServer.RecordingStatus
       override def callSid(status: Status) = status.callSid
       override def endpoint                = baseEndpoint.in[TwilioBaseCallStateServer.RecordingStatus]
     }
 
-    abstract class Transcribed(path: Path) extends CallbackType("recording", path) {
+    abstract class Transcribed(path: Path) extends StatusRoute("recording", path) {
       override type State = Promise[String, RecordingResult.Data.Transcribed]
       override def extractState = { case CallState.AwaitingTranscribedRecording(_, promise) => promise }
     }
 
-    class UntranscribedRecordingStatusCallbackType(path: Path)
-        extends CallbackType("recording", path)
-        with RecordingStatus {
+    class UntranscribedRecordingStatusRoute(path: Path) extends StatusRoute("recording", path) with RecordingStatus {
       override type State = Promise[String, RecordingResult.Data.Untranscribed]
 
       override def extractState = { case CallState.AwaitingRecording(_, promise) => promise }
@@ -295,7 +296,7 @@ object TwilioBaseCallStateServer {
         }
     }
 
-    class TranscribedRecordingStatusCallbackType(path: Path) extends Transcribed(path) with RecordingStatus {
+    class TranscribedRecordingStatusRoute(path: Path) extends Transcribed(path) with RecordingStatus {
       override def handle(status: Status, promise: State) =
         status.recordingUrl match {
           case Some(_) => ZIO.succeed(false)
@@ -303,7 +304,7 @@ object TwilioBaseCallStateServer {
         }
     }
 
-    class TranscriptionCallbackType(path: Path) extends Transcribed(path) {
+    class TranscriptionStatusRoute(path: Path) extends Transcribed(path) {
       override type Status = TwilioBaseCallStateServer.TranscriptionStatus
 
       override def callSid(status: Status) = status.callSid
