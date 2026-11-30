@@ -64,7 +64,7 @@ templates:
   template-scala-2:
     scala:
       options: -Xsource-features:case-apply-copy-access -Xsource:3
-      version: 2.13.16
+      version: 2.13.18
   template-scala-3:
     scala:
       version: 3.9.0
