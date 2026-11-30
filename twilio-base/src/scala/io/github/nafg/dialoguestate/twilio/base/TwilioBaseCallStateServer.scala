@@ -256,7 +256,7 @@ object TwilioBaseCallStateServer {
     def endpoint: Endpoint[Unit, Status, String, String, AuthType.None]
   }
   object CallbackType                                           {
-    implicit val queryParamsFromStringSchema: Schema[QueryParams] =
+    private implicit val queryParamsFromStringSchema: Schema[QueryParams] =
       Schema[String]
         .transformOrFail[Form](
           s => Form.fromURLEncoded(s, Charsets.Http).left.map(_.message),
@@ -264,7 +264,7 @@ object TwilioBaseCallStateServer {
         )
         .transform[QueryParams](_.toQueryParams, _.toForm)
 
-    implicit def httpContentCodec[A: Schema]: HttpContentCodec[A] =
+    private implicit def httpContentCodec[A: Schema]: HttpContentCodec[A] =
       HttpContentCodec.from(
         MediaType.application.`x-www-form-urlencoded` -> BinaryCodecWithSchema
           .fromBinaryCodec(TextBinaryCodec.fromSchema[A])
