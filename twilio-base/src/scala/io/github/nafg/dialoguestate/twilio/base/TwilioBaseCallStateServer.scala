@@ -16,7 +16,7 @@ import zio.http.*
 import zio.http.codec.*
 import zio.http.endpoint.{AuthType, Endpoint}
 import zio.schema.Schema
-import zio.{Promise, Ref, UIO, ZIO}
+import zio.{IO, Promise, Ref, UIO, ZIO}
 
 abstract class TwilioBaseCallStateServer(
   rootPath: Path,
@@ -111,11 +111,11 @@ abstract class TwilioBaseCallStateServer(
             transcribeCallback = None
           )
         for {
-          promise <- Promise.make[Nothing, RecordingResult.Data.Untranscribed]
+          promise <- Promise.make[String, RecordingResult.Data.Untranscribed]
         } yield Result(List(node), Some(CallState.AwaitingRecording(record, promise)))
       case record: CallTree.Record.Transcribed          =>
         for {
-          promise <- Promise.make[Nothing, RecordingResult.Data.Transcribed]
+          promise <- Promise.make[String, RecordingResult.Data.Transcribed]
         } yield Result(List(toNode(record)), Some(CallState.AwaitingTranscribedRecording(record, promise)))
       case pay: CallTree.Pay                            =>
         ZIO.succeed(Result(List(toNode(pay)), Some(CallState.AwaitingPayment(pay))))
@@ -127,8 +127,8 @@ abstract class TwilioBaseCallStateServer(
 
   private def recordingResultFromPromise[A <: RecordingResult.Data](
     queryParams: QueryParams,
-    promise: Promise[Nothing, A]
-  ): UIO[RecordingResult[A]] =
+    promise: Promise[String, A]
+  ): IO[String, RecordingResult[A]] =
     for {
       data      <- promise.await
       terminator = queryParams.getAll("Digits").headOption.flatMap {
@@ -139,14 +139,14 @@ abstract class TwilioBaseCallStateServer(
 
   override protected def recordingResult(
     queryParams: QueryParams,
-    promise: Promise[Nothing, RecordingResult.Data.Untranscribed]
-  ): UIO[RecordingResult[RecordingResult.Data.Untranscribed]] =
+    promise: Promise[String, RecordingResult.Data.Untranscribed]
+  ): IO[String, RecordingResult.Untranscribed] =
     recordingResultFromPromise(queryParams, promise)
 
   override protected def transcribedRecordingResult(
     queryParams: QueryParams,
-    promise: Promise[Nothing, RecordingResult.Data.Transcribed]
-  ): UIO[RecordingResult[RecordingResult.Data.Transcribed]] =
+    promise: Promise[String, RecordingResult.Data.Transcribed]
+  ): IO[String, RecordingResult.Transcribed] =
     recordingResultFromPromise(queryParams, promise)
 
   override protected def allEndpoints(callsStates: CallsStates) = {
@@ -277,21 +277,21 @@ object TwilioBaseCallStateServer {
     }
 
     abstract class Transcribed(path: Path) extends CallbackType("recording", path) {
-      override type State = Promise[Nothing, RecordingResult.Data.Transcribed]
+      override type State = Promise[String, RecordingResult.Data.Transcribed]
       override def extractState = { case CallState.AwaitingTranscribedRecording(_, promise) => promise }
     }
 
     class UntranscribedRecordingStatusCallbackType(path: Path)
         extends CallbackType("recording", path)
         with RecordingStatus {
-      override type State = Promise[Nothing, RecordingResult.Data.Untranscribed]
+      override type State = Promise[String, RecordingResult.Data.Untranscribed]
 
       override def extractState = { case CallState.AwaitingRecording(_, promise) => promise }
 
       override def handle(status: Status, promise: State) =
         status.recordingUrl match {
           case Some(url) => promise.succeed(RecordingResult.Data.Untranscribed(url))
-          case None      => promise.die(new Exception("Recording failed"))
+          case None      => promise.fail("Recording failed. Please try again.")
         }
     }
 
@@ -299,7 +299,7 @@ object TwilioBaseCallStateServer {
       override def handle(status: Status, promise: State) =
         status.recordingUrl match {
           case Some(_) => ZIO.succeed(false)
-          case None    => promise.die(new Exception("Recording failed"))
+          case None    => promise.fail("Recording failed. Please try again.")
         }
     }
 

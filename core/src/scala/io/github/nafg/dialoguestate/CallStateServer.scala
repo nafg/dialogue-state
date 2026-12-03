@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate
 
 import zio.http.*
-import zio.{Promise, Ref, Task, UIO, ZIO, ZLayer, durationInt}
+import zio.{IO, Promise, Ref, Task, UIO, ZIO, ZLayer, durationInt}
 
 abstract class CallStateServer(
   rootPath: Path,
@@ -40,15 +40,17 @@ abstract class CallStateServer(
 
   protected def paymentResult(queryParams: QueryParams): ZIO[Any, CallTree.Failure, PaymentResult]
 
+  /** Fails with a message for the caller when the recording did not complete */
   protected def recordingResult(
     queryParams: QueryParams,
-    promise: Promise[Nothing, RecordingResult.Data.Untranscribed]
-  ): UIO[RecordingResult.Untranscribed]
+    promise: Promise[String, RecordingResult.Data.Untranscribed]
+  ): IO[String, RecordingResult.Untranscribed]
 
+  /** Fails with a message for the caller when the recording did not complete */
   protected def transcribedRecordingResult(
     queryParams: QueryParams,
-    promise: Promise[Nothing, RecordingResult.Data.Transcribed]
-  ): UIO[RecordingResult.Transcribed]
+    promise: Promise[String, RecordingResult.Data.Transcribed]
+  ): IO[String, RecordingResult.Transcribed]
 
   private def interpretState(
     callState: CallState,
@@ -65,6 +67,15 @@ abstract class CallStateServer(
     def timeoutOrRetry[A](result: UIO[A]): ZIO[Any, Left[String, Nothing], A] =
       result.timeoutFail(Left("Please wait..."))(5.seconds)
 
+    // A timeout fails outside postHandle, so the call state stays as it is and the next request waits for the same
+    // recording. A recording that did not complete goes through postHandle, which asks for a new one.
+    def awaitRecording[A](result: IO[String, A])(handle: A => CallTree.Callback) =
+      timeoutOrRetry(result.either)
+        .flatMap {
+          case Right(a)      => postHandle(handle(a))
+          case Left(refusal) => postHandle(ZIO.fail(Left(refusal)))
+        }
+
     callState match {
       case CallState.Ready(tree)                                 => postHandle(ZIO.succeed(tree))
       case CallState.AwaitingDigits(tree)                        =>
@@ -77,11 +88,9 @@ abstract class CallStateServer(
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
       case CallState.AwaitingRecording(tree, promise)            =>
-        timeoutOrRetry(recordingResult(queryParams, promise))
-          .flatMap(result => postHandle(tree.handle(result)))
+        awaitRecording(recordingResult(queryParams, promise))(tree.handle)
       case CallState.AwaitingTranscribedRecording(tree, promise) =>
-        timeoutOrRetry(transcribedRecordingResult(queryParams, promise))
-          .flatMap(result => postHandle(tree.handle(result)))
+        awaitRecording(transcribedRecordingResult(queryParams, promise))(tree.handle)
     }
   }
 
@@ -101,27 +110,39 @@ abstract class CallStateServer(
     callEndpoint(callsStates) @@ requestVerificationMiddlewareService.middleware ++
       callsEndpoint(callsStates)
 
+  /** Interprets the call's current state, or the main call tree if the call has none, with the params of a request for
+    * the call, and stores the call's next state
+    */
+  protected def advanceCall(
+    callsStates: CallsStates,
+    callInfo: CallInfo,
+    params: QueryParams
+  ): IO[CallTree.Failure, Result] =
+    (for {
+      callState <- callsStates.states.get
+                     .map(_.get(callInfo.callId))
+                     .someOrElseZIO(mainCallTree.map(CallState.Ready(_): CallState))
+      result    <- interpretState(callState, params)
+      _         <- callsStates.states.update { map =>
+                     result.nextCallState match {
+                       case Some(tree) => map + (callInfo.callId -> tree)
+                       case None       => map - callInfo.callId
+                     }
+                   }
+    } yield result)
+      .provide(ZLayer.succeed(callInfo))
+
   private def callEndpoint(callsStates: CallsStates): Routes[Any, Throwable] = Routes(
     Method.ANY / basePath.encode -> handler { (request: Request) =>
       callInfo(request)
         .foldZIO(
           failure = t => ZIO.succeed(Response.badRequest(t.getMessage)),
           success = { callInfo =>
-            val callId = callInfo.callId
             (for {
-              callState <- callsStates.states.get
-                             .map(_.get(callId))
-                             .someOrElseZIO(mainCallTree.map(CallState.Ready(_): CallState))
-              params    <- request.allParams.asRightError
-              _         <- ZIO.logTrace(s"Request: $request")
-              _         <- ZIO.logTrace(params.map.toString)
-              result    <- interpretState(callState, params)
-              _         <- callsStates.states.update { map =>
-                             result.nextCallState match {
-                               case Some(tree) => map + (callId -> tree)
-                               case None       => map - callId
-                             }
-                           }
+              params <- request.allParams.asRightError
+              _      <- ZIO.logTrace(s"Request: $request")
+              _      <- ZIO.logTrace(params.map.toString)
+              result <- advanceCall(callsStates, callInfo, params)
             } yield result.response(callInfo))
               .tap(_.body.asString.asRightError.flatMap(b => ZIO.logTrace(s"Response body: $b")))
               .catchAll {
@@ -132,7 +153,6 @@ abstract class CallStateServer(
                     errorResult("An error occurred").response(callInfo)
                   }
               }
-              .provide(ZLayer.succeed(callInfo))
           }
         )
     }
