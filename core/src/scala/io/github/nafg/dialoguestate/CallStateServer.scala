@@ -40,15 +40,17 @@ abstract class CallStateServer(
 
   protected def paymentResult(queryParams: QueryParams): ZIO[Any, CallTree.Failure, PaymentResult]
 
+  /** Fails with a message for the caller when the recording did not complete */
   protected def recordingResult(
     queryParams: QueryParams,
-    promise: Promise[Nothing, RecordingResult.Data.Untranscribed]
-  ): UIO[RecordingResult.Untranscribed]
+    promise: Promise[String, RecordingResult.Data.Untranscribed]
+  ): IO[String, RecordingResult.Untranscribed]
 
+  /** Fails with a message for the caller when the recording did not complete */
   protected def transcribedRecordingResult(
     queryParams: QueryParams,
-    promise: Promise[Nothing, RecordingResult.Data.Transcribed]
-  ): UIO[RecordingResult.Transcribed]
+    promise: Promise[String, RecordingResult.Data.Transcribed]
+  ): IO[String, RecordingResult.Transcribed]
 
   private def interpretState(
     callState: CallState,
@@ -65,6 +67,15 @@ abstract class CallStateServer(
     def timeoutOrRetry[A](result: UIO[A]): ZIO[Any, Left[String, Nothing], A] =
       result.timeoutFail(Left("Please wait..."))(5.seconds)
 
+    // A timeout fails outside postHandle, so the call state stays as it is and the next request waits for the same
+    // recording. A recording that did not complete goes through postHandle, which asks for a new one.
+    def awaitRecording[A](result: IO[String, A])(handle: A => CallTree.Callback) =
+      timeoutOrRetry(result.either)
+        .flatMap {
+          case Right(a)      => postHandle(handle(a))
+          case Left(refusal) => postHandle(ZIO.fail(Left(refusal)))
+        }
+
     callState match {
       case CallState.Ready(tree)                                 => postHandle(ZIO.succeed(tree))
       case CallState.AwaitingDigits(tree)                        =>
@@ -77,11 +88,9 @@ abstract class CallStateServer(
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
       case CallState.AwaitingRecording(tree, promise)            =>
-        timeoutOrRetry(recordingResult(queryParams, promise))
-          .flatMap(result => postHandle(tree.handle(result)))
+        awaitRecording(recordingResult(queryParams, promise))(tree.handle)
       case CallState.AwaitingTranscribedRecording(tree, promise) =>
-        timeoutOrRetry(transcribedRecordingResult(queryParams, promise))
-          .flatMap(result => postHandle(tree.handle(result)))
+        awaitRecording(transcribedRecordingResult(queryParams, promise))(tree.handle)
     }
   }
 

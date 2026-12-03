@@ -25,6 +25,6 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         retry.exists(_.isInstanceOf[Node.Record]),
         after == List(Node.Say("Got the recording at https://example.com/recording", TestCall.voice))
       )
-    } @@ TestAspect.failing
+    }
   )
 }
