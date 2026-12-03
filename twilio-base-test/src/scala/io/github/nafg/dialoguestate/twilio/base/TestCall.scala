@@ -1,0 +1,64 @@
+package io.github.nafg.dialoguestate.twilio.base
+
+import io.github.nafg.dialoguestate.{CallInfo, CallTree, PaymentResult, RequestVerificationMiddlewareService}
+
+import scalatags.Text
+import zio.http.*
+import zio.{IO, Task, UIO, ZIO}
+
+/** One call to a [[TwilioBaseCallStateServer]], driven the way Twilio drives it */
+private trait TestCall {
+
+  /** The nodes the server answers with when Twilio asks what the call does next */
+  def next: IO[CallTree.Failure, List[Node]]
+
+  def recordingFailed: Task[Unit]
+
+  def recordingCompleted(url: String): Task[Unit]
+}
+
+private object TestCall {
+  val voice = Voice("man")
+
+  def apply(callTree: CallTree): UIO[TestCall] = new Server(callTree).startCall
+
+  private class Server(callTree: CallTree)
+      extends TwilioBaseCallStateServer(
+        rootPath = Path.root,
+        mainCallTree = ZIO.succeed(callTree),
+        voice = voice,
+        requestVerificationMiddlewareService = RequestVerificationMiddlewareService.NoVerification
+      ) {
+    override protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String] = ???
+    override protected def toNode(pay: CallTree.Pay): Node.Pay                                            = ???
+    override protected def paymentResult(queryParams: QueryParams): IO[CallTree.Failure, PaymentResult]   = ???
+
+    def startCall: UIO[TestCall] =
+      makeCallsStates.map { callsStates =>
+        val callInfo = CallInfo(callId = "CA0001", from = "+15550001", to = "+15550002")
+        val routes   = allEndpoints(callsStates).sandbox
+
+        def postRecordingStatus(params: (String, String)*): Task[Unit] =
+          ZIO
+            .scoped[Any](
+              routes.runZIO(
+                Request.post(
+                  URL(untranscribedRecordingStatusCallbackType.path),
+                  Body.fromURLEncodedForm(Form.fromStrings((("CallSid" -> callInfo.callId) +: params)*))
+                )
+              )
+            )
+            .unit
+
+        new TestCall {
+          override def next: IO[CallTree.Failure, List[Node]] =
+            advanceCall(callsStates, callInfo, QueryParams.empty).map(_.nodes)
+
+          override def recordingFailed: Task[Unit] = postRecordingStatus("RecordingStatus" -> "failed")
+
+          override def recordingCompleted(url: String): Task[Unit] =
+            postRecordingStatus("RecordingStatus" -> "completed", "RecordingUrl" -> url)
+        }
+      }
+  }
+}

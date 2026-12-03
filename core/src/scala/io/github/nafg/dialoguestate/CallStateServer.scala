@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate
 
 import zio.http.*
-import zio.{Promise, Ref, Task, UIO, ZIO, ZLayer, durationInt}
+import zio.{IO, Promise, Ref, Task, UIO, ZIO, ZLayer, durationInt}
 
 abstract class CallStateServer(
   rootPath: Path,
@@ -101,27 +101,39 @@ abstract class CallStateServer(
     callEndpoint(callsStates) @@ requestVerificationMiddlewareService.middleware ++
       callsEndpoint(callsStates)
 
+  /** Interprets the call's current state, or the main call tree if the call has none, with the params of a request for
+    * the call, and stores the call's next state
+    */
+  protected def advanceCall(
+    callsStates: CallsStates,
+    callInfo: CallInfo,
+    params: QueryParams
+  ): IO[CallTree.Failure, Result] =
+    (for {
+      callState <- callsStates.states.get
+                     .map(_.get(callInfo.callId))
+                     .someOrElseZIO(mainCallTree.map(CallState.Ready(_): CallState))
+      result    <- interpretState(callState, params)
+      _         <- callsStates.states.update { map =>
+                     result.nextCallState match {
+                       case Some(tree) => map + (callInfo.callId -> tree)
+                       case None       => map - callInfo.callId
+                     }
+                   }
+    } yield result)
+      .provide(ZLayer.succeed(callInfo))
+
   private def callEndpoint(callsStates: CallsStates): Routes[Any, Throwable] = Routes(
     Method.ANY / basePath.encode -> handler { (request: Request) =>
       callInfo(request)
         .foldZIO(
           failure = t => ZIO.succeed(Response.badRequest(t.getMessage)),
           success = { callInfo =>
-            val callId = callInfo.callId
             (for {
-              callState <- callsStates.states.get
-                             .map(_.get(callId))
-                             .someOrElseZIO(mainCallTree.map(CallState.Ready(_): CallState))
-              params    <- request.allParams.asRightError
-              _         <- ZIO.logTrace(s"Request: $request")
-              _         <- ZIO.logTrace(params.map.toString)
-              result    <- interpretState(callState, params)
-              _         <- callsStates.states.update { map =>
-                             result.nextCallState match {
-                               case Some(tree) => map + (callId -> tree)
-                               case None       => map - callId
-                             }
-                           }
+              params <- request.allParams.asRightError
+              _      <- ZIO.logTrace(s"Request: $request")
+              _      <- ZIO.logTrace(params.map.toString)
+              result <- advanceCall(callsStates, callInfo, params)
             } yield result.response(callInfo))
               .tap(_.body.asString.asRightError.flatMap(b => ZIO.logTrace(s"Response body: $b")))
               .catchAll {
@@ -132,7 +144,6 @@ abstract class CallStateServer(
                     errorResult("An error occurred").response(callInfo)
                   }
               }
-              .provide(ZLayer.succeed(callInfo))
           }
         )
     }

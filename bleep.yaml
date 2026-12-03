@@ -33,6 +33,9 @@ projects:
     dependencies: com.lihaoyi::scalatags:0.13.1
     dependsOn: dialogue-state-core
     extends: template-cross-all
+  twilio-base-test:
+    dependsOn: twilio-base
+    extends: template-common-test
   twilio-test:
     dependsOn: twilio
     extends: template-common-test
