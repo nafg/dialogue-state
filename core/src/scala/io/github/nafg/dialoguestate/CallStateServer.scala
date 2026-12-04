@@ -103,12 +103,13 @@ abstract class CallStateServer(
   // noinspection ScalaWeakerAccess
   def routes: UIO[Routes[Any, Throwable]] =
     makeCallsStates.map { callsStates =>
-      allEndpoints(callsStates)
+      verifiedEndpoints(callsStates) @@ requestVerificationMiddlewareService.middleware ++
+        callsEndpoint(callsStates)
     }
 
-  protected def allEndpoints(callsStates: CallsStates): Routes[Any, Throwable] =
-    callEndpoint(callsStates) @@ requestVerificationMiddlewareService.middleware ++
-      callsEndpoint(callsStates)
+  /** The endpoints the provider requests, which are served behind the request-verification middleware */
+  protected def verifiedEndpoints(callsStates: CallsStates): Routes[Any, Throwable] =
+    callEndpoint(callsStates)
 
   /** Interprets the call's current state, or the main call tree if the call has none, with the params of a request for
     * the call, and stores the call's next state

@@ -36,7 +36,7 @@ private object TestCall {
     def startCall: UIO[TestCall] =
       makeCallsStates.map { callsStates =>
         val callInfo = CallInfo(callId = "CA0001", from = "+15550001", to = "+15550002")
-        val routes   = allEndpoints(callsStates).sandbox
+        val routes   = verifiedEndpoints(callsStates).sandbox
 
         def postRecordingStatus(params: (String, String)*): Task[Unit] =
           ZIO
