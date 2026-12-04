@@ -149,7 +149,7 @@ abstract class TwilioBaseCallStateServer(
   ): IO[String, RecordingResult.Transcribed] =
     recordingResultFromPromise(queryParams, promise)
 
-  override protected def allEndpoints(callsStates: CallsStates) = {
+  override protected def verifiedEndpoints(callsStates: CallsStates) = {
     def route(callbackType: TwilioBaseCallStateServer.CallbackType, callsStates: CallsStates) =
       callbackType.endpoint.implement { status =>
         val sid = callbackType.callSid(status)
@@ -165,7 +165,7 @@ abstract class TwilioBaseCallStateServer(
         } yield s"updated=$updated"
       }
 
-    super.allEndpoints(callsStates) ++
+    super.verifiedEndpoints(callsStates) ++
       Routes(
         route(untranscribedRecordingStatusCallbackType, callsStates),
         route(transcribedRecordingStatusCallbackType, callsStates),
