@@ -1,11 +1,18 @@
 package io.github.nafg.dialoguestate.twilio.base
 
-import io.github.nafg.dialoguestate.{CallInfo, CallState, CallStateServer, CallTree, DTMF, RecordingResult, RequestVerificationMiddlewareService, RichRequest}
+import io.github.nafg.dialoguestate.{
+  CallInfo,
+  CallState,
+  CallStateServer,
+  CallTree,
+  DTMF,
+  RecordingResult,
+  RequestVerificationMiddlewareService,
+  RichRequest
+}
 
 import scalatags.Text
 import zio.http.*
-import zio.http.codec.HttpContentCodec
-import zio.http.endpoint.Endpoint
 import zio.{IO, Promise, Ref, UIO, ZIO}
 
 abstract class TwilioBaseCallStateServer(
