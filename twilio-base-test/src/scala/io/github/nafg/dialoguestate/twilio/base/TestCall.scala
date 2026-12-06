@@ -43,7 +43,7 @@ private object TestCall {
             .scoped[Any](
               routes.runZIO(
                 Request.post(
-                  URL(untranscribedRecordingStatusCallbackType.path),
+                  URL(untranscribedRecordingStatusRoute.path),
                   Body.fromURLEncodedForm(Form.fromStrings((("CallSid" -> callInfo.callId) +: params)*))
                 )
               )
