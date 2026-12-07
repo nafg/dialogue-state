@@ -23,7 +23,7 @@ abstract class TwilioBaseCallStateServer(
   transcriber: Transcriber = Transcriber.BuiltIn
 ) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService) {
 
-  private[base] object untranscribedRecordingStatusRoute
+  private object untranscribedRecordingStatusRoute
       extends StatusRoute[StatusRoute.Params.Recording, CallState.AwaitingRecording](
         rootPath / "recordingStatusCallbackUntranscribed",
         StatusRoute.StateType.Recording

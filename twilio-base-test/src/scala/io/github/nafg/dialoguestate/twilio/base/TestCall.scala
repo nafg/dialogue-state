@@ -13,9 +13,15 @@ private trait TestCall {
   /** The nodes the server answers with when Twilio asks what the call does next */
   def advance: IO[CallTree.Failure, List[Node]]
 
-  def sendRecordingFailed: Task[Unit]
+  /** The recording that [[advance]] asks for. Fails if it doesn't ask for one. */
+  final def advanceToRecord: IO[CallTree.Failure, Node.Record] =
+    advance
+      .map(_.collectFirst { case record: Node.Record => record })
+      .someOrFail(Right(new NoSuchElementException("The server didn't ask for a recording")))
 
-  def sendRecordingCompleted(url: String): Task[Unit]
+  def sendRecordingFailed(record: Node.Record): Task[Unit]
+
+  def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit]
 }
 
 private object TestCall {
@@ -50,17 +56,18 @@ private object TestCall {
               .flatMap(body => ZIO.scoped[Any](routes.runZIO(Request.post(callbackUrl, body))))
               .unit
 
-          private def sendRecordingStatus(outcome: StatusRoute.Params.Outcome, url: Option[String] = None): Task[Unit] =
-            send(
-              URL(untranscribedRecordingStatusRoute.path),
-              StatusRoute.Params.Recording(callInfo.callId, outcome, url)
-            )
+          private def sendRecordingStatus(
+            record: Node.Record,
+            outcome: StatusRoute.Params.Outcome,
+            url: Option[String] = None
+          ): Task[Unit] =
+            send(record.recordingStatusCallback, StatusRoute.Params.Recording(callInfo.callId, outcome, url))
 
-          override def sendRecordingFailed: Task[Unit] =
-            sendRecordingStatus(StatusRoute.Params.Outcome.Failed)
+          override def sendRecordingFailed(record: Node.Record): Task[Unit] =
+            sendRecordingStatus(record, StatusRoute.Params.Outcome.Failed)
 
-          override def sendRecordingCompleted(url: String): Task[Unit] =
-            sendRecordingStatus(StatusRoute.Params.Outcome.Completed, Some(url))
+          override def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit] =
+            sendRecordingStatus(record, StatusRoute.Params.Outcome.Completed, Some(url))
         }
       }
   }
