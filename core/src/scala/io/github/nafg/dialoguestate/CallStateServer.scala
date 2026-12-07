@@ -8,12 +8,10 @@ abstract class CallStateServer(
   mainCallTree: CallTree.Callback,
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService
 ) {
-  trait CallsStatesBase {
-    def states: Ref[Map[String, CallState]]
-  }
-  protected type CallsStates <: CallsStatesBase
+  protected class CallsStates(val states: Ref[Map[String, CallState]])
 
-  protected def makeCallsStates: ZIO[Any, Nothing, CallsStates]
+  protected def makeCallsStates: UIO[CallsStates] =
+    Ref.make(Map.empty[String, CallState]).map(new CallsStates(_))
 
   protected type Result <: ResultBase
 
