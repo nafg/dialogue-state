@@ -12,9 +12,9 @@ private trait TestCall {
   /** The nodes the server answers with when Twilio asks what the call does next */
   def advance: IO[CallTree.Failure, List[Node]]
 
-  def recordingFailed: Task[Unit]
+  def sendRecordingFailed: Task[Unit]
 
-  def recordingCompleted(url: String): Task[Unit]
+  def sendRecordingCompleted(url: String): Task[Unit]
 }
 
 private object TestCall {
@@ -54,9 +54,9 @@ private object TestCall {
           override def advance: IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams.empty).map(_.nodes)
 
-          override def recordingFailed: Task[Unit] = postRecordingStatus("RecordingStatus" -> "failed")
+          override def sendRecordingFailed: Task[Unit] = postRecordingStatus("RecordingStatus" -> "failed")
 
-          override def recordingCompleted(url: String): Task[Unit] =
+          override def sendRecordingCompleted(url: String): Task[Unit] =
             postRecordingStatus("RecordingStatus" -> "completed", "RecordingUrl" -> url)
         }
       }
