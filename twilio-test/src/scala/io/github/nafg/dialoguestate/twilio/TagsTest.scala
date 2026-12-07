@@ -47,8 +47,8 @@ object TagsTest extends ZIOSpecDefault {
       )
       assertTrue(
         render(node) ==
-          """<Record maxLength="60" finishOnKey="#" recordingStatusCallback="https://example.com/recording-status">""" +
-          """</Record>"""
+          """<Record maxLength="60" finishOnKey="#" recordingStatusCallback="https://example.com/recording-status"""" +
+          """ recordingStatusCallbackEvent="completed absent"></Record>"""
       )
     },
     test("Record with transcription") {
@@ -62,6 +62,7 @@ object TagsTest extends ZIOSpecDefault {
       assertTrue(
         render(node) ==
           """<Record maxLength="60" finishOnKey="#" recordingStatusCallback="https://example.com/recording-status"""" +
+          """ recordingStatusCallbackEvent="completed absent"""" +
           """ transcribe="true" transcribeCallback="https://example.com/transcribe-callback">""" +
           """</Record>"""
       )
