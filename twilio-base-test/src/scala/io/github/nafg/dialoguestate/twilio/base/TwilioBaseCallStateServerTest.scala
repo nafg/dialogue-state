@@ -18,15 +18,12 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
     test("after a failed recording, the caller is asked to record again and the call continues") {
       for {
         call  <- TestCall(record)
-        _     <- call.advance
-        _     <- call.sendRecordingFailed
-        retry <- call.advance
-        _     <- call.sendRecordingCompleted("https://example.com/recording")
+        first <- call.advanceToRecord
+        _     <- call.sendRecordingFailed(first)
+        retry <- call.advanceToRecord
+        _     <- call.sendRecordingCompleted(retry, "https://example.com/recording")
         after <- call.advance
-      } yield assertTrue(
-        retry.exists(_.isInstanceOf[Node.Record]),
-        after == say("Got the recording at https://example.com/recording")
-      )
+      } yield assertTrue(after == say("Got the recording at https://example.com/recording"))
     }
   ) @@ TestAspect.timeout(30.seconds)
 }
