@@ -24,8 +24,8 @@ object Transcriber       {
         state: CallState.AwaitingTranscribedRecording
       ): IO[String, Boolean] =
         params.completedUrl.flatMap {
-          case None      => state.data.fail("Recording failed. Please try again.")
-          case Some(url) => handle(url, state)
+          case Left(refusal) => state.data.fail(refusal)
+          case Right(url)    => handle(url, state)
         }
     }
 

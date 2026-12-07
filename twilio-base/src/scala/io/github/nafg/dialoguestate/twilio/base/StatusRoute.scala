@@ -52,6 +52,7 @@ object StatusRoute {
     object Outcome {
       case object Completed extends Outcome
       case object Failed    extends Outcome
+      case object Absent    extends Outcome
 
       // If every required field could be an empty string, a form with one missing would be read as all empty strings,
       // instead of being rejected.
@@ -60,11 +61,13 @@ object StatusRoute {
           {
             case "completed" => Right(Completed)
             case "failed"    => Right(Failed)
+            case "absent"    => Right(Absent)
             case other       => Left(s"Unknown status: '$other'")
           },
           {
             case Completed => Right("completed")
             case Failed    => Right("failed")
+            case Absent    => Right("absent")
           }
         )
     }
@@ -81,11 +84,14 @@ object StatusRoute {
       @fieldName("RecordingUrl") url: Option[String]
     ) extends Params {
 
-      /** `None` if the recording failed, whatever its `url`. Fails if it completed and its `url` isn't a valid one. */
-      def completedUrl: IO[String, Option[URL]] =
+      /** Where the recording is, or what to tell the caller if it didn't complete, whatever its `url`. Fails if it
+        * completed and its `url` isn't a valid one.
+        */
+      def completedUrl: IO[String, Either[String, URL]] =
         outcome match {
-          case Outcome.Completed => ZIO.fromEither(decodeUrl(url.getOrElse(""))).asSome
-          case Outcome.Failed    => ZIO.none
+          case Outcome.Completed => ZIO.fromEither(decodeUrl(url.getOrElse(""))).map(Right(_))
+          case Outcome.Failed    => ZIO.left("Recording failed. Please try again.")
+          case Outcome.Absent    => ZIO.left("We didn't hear anything. Please try again.")
         }
     }
     object Recording {

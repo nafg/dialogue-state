@@ -24,6 +24,8 @@ private trait TestCall {
 
   def sendRecordingFailed(record: Node.Record): Task[Unit]
 
+  def sendRecordingAbsent(record: Node.Record): Task[Unit]
+
   def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit]
 }
 
@@ -73,6 +75,9 @@ private object TestCall {
 
           override def sendRecordingFailed(record: Node.Record): Task[Unit] =
             sendRecordingStatus(record, StatusRoute.Params.Outcome.Failed)
+
+          override def sendRecordingAbsent(record: Node.Record): Task[Unit] =
+            sendRecordingStatus(record, StatusRoute.Params.Outcome.Absent)
 
           override def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit] =
             sendRecordingStatus(record, StatusRoute.Params.Outcome.Completed, Some(url))

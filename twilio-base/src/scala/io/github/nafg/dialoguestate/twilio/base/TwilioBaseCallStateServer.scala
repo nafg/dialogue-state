@@ -33,8 +33,8 @@ abstract class TwilioBaseCallStateServer(
       state: CallState.AwaitingRecording
     ): IO[String, Boolean] =
       params.completedUrl.flatMap {
-        case Some(url) => state.data.succeed(RecordingResult.Data.Untranscribed(url))
-        case None      => state.data.fail("Recording failed. Please try again.")
+        case Right(url)    => state.data.succeed(RecordingResult.Data.Untranscribed(url))
+        case Left(refusal) => state.data.fail(refusal)
       }
   }
 
