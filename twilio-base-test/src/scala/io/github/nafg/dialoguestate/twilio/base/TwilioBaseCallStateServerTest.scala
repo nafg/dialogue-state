@@ -12,6 +12,8 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
       ZIO.succeed(CallTree.Say(s"Got the recording at ${recordingUrl.encode}"))
   }
 
+  private def say(text: String) = List(Node.Say(text, TestCall.voice))
+
   override def spec: Spec[Any, Any] = suite("TwilioBaseCallStateServer")(
     test("after a failed recording, the caller is asked to record again and the call continues") {
       for {
@@ -23,7 +25,7 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         after <- call.advance
       } yield assertTrue(
         retry.exists(_.isInstanceOf[Node.Record]),
-        after == List(Node.Say("Got the recording at https://example.com/recording", TestCall.voice))
+        after == say("Got the recording at https://example.com/recording")
       )
     }
   ) @@ TestAspect.timeout(30.seconds)
