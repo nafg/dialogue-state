@@ -13,7 +13,7 @@ import io.github.nafg.dialoguestate.{
 
 import scalatags.Text
 import zio.http.*
-import zio.{IO, Promise, Ref, UIO, ZIO}
+import zio.{IO, Promise, UIO, ZIO}
 
 abstract class TwilioBaseCallStateServer(
   rootPath: Path,
@@ -39,15 +39,6 @@ abstract class TwilioBaseCallStateServer(
   }
 
   private val transcriberStatusRoutes = transcriber.statusRoutes(rootPath)
-
-  override type CallsStates = CallsStatesBase
-
-  override protected def makeCallsStates: ZIO[Any, Nothing, CallsStates] =
-    for {
-      statesRef <- Ref.make(Map.empty[String, CallState])
-    } yield new CallsStatesBase {
-      override val states = statesRef
-    }
 
   protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String]
 
