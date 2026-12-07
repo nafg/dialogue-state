@@ -5,9 +5,10 @@ import scala.reflect.ClassTag
 import io.github.nafg.dialoguestate.CallState
 
 import zio.http.*
-import zio.http.codec.{BinaryCodecWithSchema, HttpContentCodec, TextBinaryCodec}
+import zio.http.codec.HttpContentCodec
 import zio.http.endpoint.{AuthType, Endpoint}
-import zio.schema.Schema
+import zio.schema.annotation.fieldName
+import zio.schema.{DeriveSchema, Schema}
 import zio.{IO, Ref, ZIO}
 
 abstract class StatusRoute[ParamsType <: StatusRoute.Params: HttpContentCodec, StateType <: CallState](
@@ -41,94 +42,70 @@ abstract class StatusRoute[ParamsType <: StatusRoute.Params: HttpContentCodec, S
 }
 
 object StatusRoute {
-  private implicit val queryParamsFromStringSchema: Schema[QueryParams] =
-    Schema[String]
-      .transformOrFail[Form](
-        s => Form.fromURLEncoded(s, Charsets.Http).left.map(_.message),
-        form => Right(form.urlEncoded)
-      )
-      .transform[QueryParams](_.toQueryParams, _.toForm)
-
-  private def formCodec[A: Schema]: HttpContentCodec[A] =
-    HttpContentCodec.from(
-      MediaType.application.`x-www-form-urlencoded` -> BinaryCodecWithSchema
-        .fromBinaryCodec(TextBinaryCodec.fromSchema[A])
-    )
-
-  private val urlSchema: Schema[URL] =
-    Schema[String]
-      .transformOrFail(URL.decode(_).left.map(_.getMessage), url => Right(url.encode))
-
-  private val statusSchema: Schema[Boolean] =
-    Schema[String]
-      .transform(_ == "completed", if (_) "completed" else "failed")
 
   /** The parameters a provider posts to a status endpoint */
   sealed trait Params {
     def callSid: String
   }
   object Params       {
-    case class Recording(callSid: String, recordingUrl: Option[URL]) extends Params
-    object Recording {
-      implicit def schema(implicit queryParamsSchema: Schema[QueryParams]): Schema[Recording] =
-        queryParamsSchema.transformOrFail[Recording](
-          params =>
-            (for {
-              callSid      <- params.query[String]("CallSid")
-              succeeded    <- params.query("RecordingStatus")(using statusSchema)
-              recordingUrl <- if (succeeded) params.query("RecordingUrl")(using urlSchema).map(Some(_)) else Right(None)
-            } yield Recording(callSid, recordingUrl)).left.map(_.message),
+    sealed trait Outcome
+    object Outcome {
+      case object Completed extends Outcome
+      case object Failed    extends Outcome
+
+      // If every required field could be an empty string, a form with one missing would be read as all empty strings,
+      // instead of being rejected.
+      implicit val schema: Schema[Outcome] =
+        Schema[String].transformOrFail(
           {
-            case Recording(callSid, None)               =>
-              Right(QueryParams("CallSid" -> callSid, "RecordingStatus" -> "failed"))
-            case Recording(callSid, Some(recordingUrl)) =>
-              Right(
-                QueryParams(
-                  "CallSid"         -> callSid,
-                  "RecordingStatus" -> "completed",
-                  "RecordingUrl"    -> recordingUrl.encode
-                )
-              )
+            case "completed" => Right(Completed)
+            case "failed"    => Right(Failed)
+            case other       => Left(s"Unknown status: '$other'")
+          },
+          {
+            case Completed => Right("completed")
+            case Failed    => Right("failed")
           }
         )
-
-      implicit val httpContentCodec: HttpContentCodec[Recording] = formCodec[Recording]
     }
 
-    case class Transcription(callSid: String, recordingUrl: URL, transcriptionText: Option[String]) extends Params
-    object Transcription {
-      implicit def schema(implicit queryParamsSchema: Schema[QueryParams]): Schema[Transcription] =
-        queryParamsSchema.transformOrFail[Transcription](
-          params =>
-            (for {
-              callSid           <- params.query[String]("CallSid")
-              url               <- params.query("RecordingUrl")(using urlSchema)
-              succeeded         <- params.query("TranscriptionStatus")(using statusSchema)
-              transcriptionText <-
-                if (succeeded) params.query[String]("TranscriptionText").map(Some(_)) else Right(None)
-            } yield Transcription(callSid, url, transcriptionText)).left.map(_.message),
-          {
-            case Transcription(callSid, recordingUrl, None)                    =>
-              Right(
-                QueryParams(
-                  "CallSid"             -> callSid,
-                  "RecordingUrl"        -> recordingUrl.encode,
-                  "TranscriptionStatus" -> "failed"
-                )
-              )
-            case Transcription(callSid, recordingUrl, Some(transcriptionText)) =>
-              Right(
-                QueryParams(
-                  "CallSid"             -> callSid,
-                  "RecordingUrl"        -> recordingUrl.encode,
-                  "TranscriptionStatus" -> "completed",
-                  "TranscriptionText"   -> transcriptionText
-                )
-              )
-          }
-        )
+    private def decodeUrl(string: String): Either[String, URL] =
+      URL.decode(string).left.map(_.getMessage).filterOrElse(_.isAbsolute, s"Not an absolute URL: '$string'")
 
-      implicit val httpContentCodec: HttpContentCodec[Transcription] = formCodec[Transcription]
+    private implicit val urlSchema: Schema[URL] =
+      Schema[String].transformOrFail(decodeUrl, url => Right(url.encode))
+
+    case class Recording(
+      @fieldName("CallSid") callSid: String,
+      @fieldName("RecordingStatus") outcome: Outcome,
+      @fieldName("RecordingUrl") url: Option[String]
+    ) extends Params {
+
+      /** `None` if the recording failed, whatever its `url`. Fails if it completed and its `url` isn't a valid one. */
+      def completedUrl: IO[String, Option[URL]] =
+        outcome match {
+          case Outcome.Completed => ZIO.fromEither(decodeUrl(url.getOrElse(""))).asSome
+          case Outcome.Failed    => ZIO.none
+        }
+    }
+    object Recording {
+      implicit val schema: Schema[Recording]                     = DeriveSchema.gen[Recording]
+      implicit val httpContentCodec: HttpContentCodec[Recording] = HttpContentCodec.form.only[Recording]
+    }
+
+    case class Transcription(
+      @fieldName("CallSid") callSid: String,
+      @fieldName("RecordingUrl") recordingUrl: URL,
+      @fieldName("TranscriptionStatus") outcome: Outcome,
+      @fieldName("TranscriptionText") text: Option[String]
+    ) extends Params {
+
+      /** `None` if the transcription failed, whatever its `text` */
+      def completedText: Option[String] = text.filter(_ => outcome == Outcome.Completed)
+    }
+    object Transcription {
+      implicit val schema: Schema[Transcription]                     = DeriveSchema.gen[Transcription]
+      implicit val httpContentCodec: HttpContentCodec[Transcription] = HttpContentCodec.form.only[Transcription]
     }
   }
 
