@@ -26,5 +26,5 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         after == List(Node.Say("Got the recording at https://example.com/recording", TestCall.voice))
       )
     }
-  )
+  ) @@ TestAspect.timeout(30.seconds)
 }
