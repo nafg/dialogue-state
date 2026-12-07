@@ -4,7 +4,7 @@ import io.github.nafg.dialoguestate.{CallState, CallTree, RecordingResult}
 
 import zio.http.codec.HttpContentCodec
 import zio.http.{Path, Routes, URL}
-import zio.{Ref, Task, UIO, ZIO}
+import zio.{IO, Ref, Task, UIO, ZIO}
 
 /** How a server's `CallTree.Record.Transcribed` recordings are transcribed */
 sealed trait Transcriber {
@@ -22,8 +22,8 @@ object Transcriber       {
       final override protected def handle(
         params: StatusRoute.Params.Recording,
         state: CallState.AwaitingTranscribedRecording
-      ): UIO[Boolean] =
-        params.recordingUrl match {
+      ): IO[String, Boolean] =
+        params.completedUrl.flatMap {
           case None      => state.data.fail("Recording failed. Please try again.")
           case Some(url) => handle(url, state)
         }
@@ -51,7 +51,7 @@ object Transcriber       {
           params: StatusRoute.Params.Transcription,
           state: CallState.AwaitingTranscribedRecording
         ): UIO[Boolean] =
-          state.data.succeed(RecordingResult.Data.Transcribed(params.recordingUrl, params.transcriptionText))
+          state.data.succeed(RecordingResult.Data.Transcribed(params.recordingUrl, params.completedText))
       }
 
       override def transcriptionStatusRouteOpt: Option[TranscribedStatusRoute[StatusRoute.Params.Transcription]] =
