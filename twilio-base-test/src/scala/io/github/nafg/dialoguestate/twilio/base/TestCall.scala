@@ -4,6 +4,7 @@ import io.github.nafg.dialoguestate.{CallInfo, CallTree, PaymentResult, RequestV
 
 import scalatags.Text
 import zio.http.*
+import zio.http.codec.HttpContentCodec
 import zio.{IO, Task, UIO, ZIO}
 
 /** One call to a [[TwilioBaseCallStateServer]], driven the way Twilio drives it */
@@ -38,26 +39,28 @@ private object TestCall {
         val callInfo = CallInfo(callId = "CA0001", from = "+15550001", to = "+15550002")
         val routes   = verifiedEndpoints(callsStates).sandbox
 
-        def postRecordingStatus(params: (String, String)*): Task[Unit] =
-          ZIO
-            .scoped[Any](
-              routes.runZIO(
-                Request.post(
-                  URL(untranscribedRecordingStatusRoute.path),
-                  Body.fromURLEncodedForm(Form.fromStrings((("CallSid" -> callInfo.callId) +: params)*))
-                )
-              )
-            )
-            .unit
-
         new TestCall {
           override def advance: IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams.empty).map(_.nodes)
 
-          override def sendRecordingFailed: Task[Unit] = postRecordingStatus("RecordingStatus" -> "failed")
+          private def send[A](callbackUrl: URL, params: A)(implicit codec: HttpContentCodec[A]): Task[Unit] =
+            ZIO
+              .fromEither(codec.encode(params))
+              .mapError(new IllegalArgumentException(_))
+              .flatMap(body => ZIO.scoped[Any](routes.runZIO(Request.post(callbackUrl, body))))
+              .unit
+
+          private def sendRecordingStatus(outcome: StatusRoute.Params.Outcome, url: Option[String] = None): Task[Unit] =
+            send(
+              URL(untranscribedRecordingStatusRoute.path),
+              StatusRoute.Params.Recording(callInfo.callId, outcome, url)
+            )
+
+          override def sendRecordingFailed: Task[Unit] =
+            sendRecordingStatus(StatusRoute.Params.Outcome.Failed)
 
           override def sendRecordingCompleted(url: String): Task[Unit] =
-            postRecordingStatus("RecordingStatus" -> "completed", "RecordingUrl" -> url)
+            sendRecordingStatus(StatusRoute.Params.Outcome.Completed, Some(url))
         }
       }
   }
