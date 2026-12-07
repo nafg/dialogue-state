@@ -169,9 +169,6 @@ object CallTree {
     silenceTimeout: Option[Duration] = None
   ) extends Record.Base(maxLength, finishOnKey, silenceTimeout) {
     def handle(recordingUrl: URL, terminator: Option[RecordingResult.Terminator]): Callback
-
-    final def handle(result: RecordingResult.Untranscribed): Callback =
-      handle(result.data.recordingUrl, result.terminator)
   }
   object Record {
     sealed abstract class Base(
@@ -196,9 +193,6 @@ object CallTree {
         transcriptionText: Option[String],
         terminator: Option[RecordingResult.Terminator]
       ): Callback
-
-      final def handle(result: RecordingResult.Transcribed): Callback =
-        handle(result.data.recordingUrl, result.data.transcriptionText, result.terminator)
     }
   }
 

@@ -119,29 +119,11 @@ abstract class TwilioBaseCallStateServer(
         }
     }
 
-  private def recordingResultFromPromise[A <: RecordingResult.Data](
-    queryParams: QueryParams,
-    promise: Promise[String, A]
-  ): IO[String, RecordingResult[A]] =
-    for {
-      data      <- promise.await
-      terminator = queryParams.getAll("Digits").headOption.flatMap {
-                     case "hangup" => Some(RecordingResult.Terminator.Hangup)
-                     case other    => DTMF.all.find(_.toString == other).map(RecordingResult.Terminator.Key.apply)
-                   }
-    } yield RecordingResult(data, terminator)
-
-  override protected def recordingResult(
-    queryParams: QueryParams,
-    promise: Promise[String, RecordingResult.Data.Untranscribed]
-  ): IO[String, RecordingResult.Untranscribed] =
-    recordingResultFromPromise(queryParams, promise)
-
-  override protected def transcribedRecordingResult(
-    queryParams: QueryParams,
-    promise: Promise[String, RecordingResult.Data.Transcribed]
-  ): IO[String, RecordingResult.Transcribed] =
-    recordingResultFromPromise(queryParams, promise)
+  override protected def recordingTerminator(queryParams: QueryParams): Option[RecordingResult.Terminator] =
+    queryParams.getAll("Digits").headOption.flatMap {
+      case "hangup" => Some(RecordingResult.Terminator.Hangup)
+      case other    => DTMF.all.find(_.toString == other).map(RecordingResult.Terminator.Key.apply)
+    }
 
   override protected def verifiedEndpoints(callsStates: CallsStates) =
     super.verifiedEndpoints(callsStates) ++
