@@ -73,14 +73,21 @@ abstract class TwilioBaseCallStateServer(
       case CallTree.Sequence.NoContinuationOnly(elems) => elems.flatMap(toNodes)
     }
 
-  protected def toNode(record: CallTree.Record.Transcribed) =
+  private def toNode(record: CallTree.Record.Base): Node.Record = {
+    val (recordingStatusRoute, transcriptionStatusRouteOpt) =
+      record match {
+        case _: CallTree.Record             => (untranscribedRecordingStatusRoute, None)
+        case _: CallTree.Record.Transcribed =>
+          (transcriberStatusRoutes.recordingStatusRoute, transcriberStatusRoutes.transcriptionStatusRouteOpt)
+      }
     Node.Record(
       finishOnKey = record.finishOnKey,
       maxLength = record.maxLength.map(_.toSeconds.toInt),
       silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
-      recordingStatusCallback = URL(transcriberStatusRoutes.recordingStatusRoute.path),
-      transcribeCallback = transcriberStatusRoutes.transcriptionStatusRouteOpt.map(statusRoute => URL(statusRoute.path))
+      recordingStatusCallback = URL(recordingStatusRoute.path),
+      transcribeCallback = transcriptionStatusRouteOpt.map(statusRoute => URL(statusRoute.path))
     )
+  }
 
   protected def toNode(pay: CallTree.Pay): Node.Pay
 
@@ -97,17 +104,9 @@ abstract class TwilioBaseCallStateServer(
           )(toNodes(gather.message)*)
         ZIO.succeed(Result(List(node), Some(CallState.AwaitingDigits(gather))))
       case record: CallTree.Record                      =>
-        val node =
-          Node.Record(
-            finishOnKey = record.finishOnKey,
-            maxLength = record.maxLength.map(_.toSeconds.toInt),
-            silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
-            recordingStatusCallback = URL(untranscribedRecordingStatusRoute.path),
-            transcribeCallback = None
-          )
         for {
           promise <- Promise.make[String, RecordingResult.Data.Untranscribed]
-        } yield Result(List(node), Some(CallState.AwaitingRecording(record, promise)))
+        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, promise)))
       case record: CallTree.Record.Transcribed          =>
         for {
           promise <- Promise.make[String, RecordingResult.Data.Transcribed]

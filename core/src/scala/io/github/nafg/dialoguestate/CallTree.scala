@@ -164,16 +164,21 @@ object CallTree {
     *   never on Telnyx.
     */
   abstract class Record(
-    val maxLength: Option[Duration] = None,
-    val finishOnKey: Set[DTMF] = Set('#'),
-    val silenceTimeout: Option[Duration] = None
-  ) extends CallTree.HasContinuation {
+    maxLength: Option[Duration] = None,
+    finishOnKey: Set[DTMF] = Set('#'),
+    silenceTimeout: Option[Duration] = None
+  ) extends Record.Base(maxLength, finishOnKey, silenceTimeout) {
     def handle(recordingUrl: URL, terminator: Option[RecordingResult.Terminator]): Callback
 
     final def handle(result: RecordingResult.Untranscribed): Callback =
       handle(result.data.recordingUrl, result.terminator)
   }
   object Record {
+    sealed abstract class Base(
+      val maxLength: Option[Duration],
+      val finishOnKey: Set[DTMF],
+      val silenceTimeout: Option[Duration]
+    ) extends CallTree.HasContinuation
 
     /** @param silenceTimeout
       *   How long the caller may stay silent before the recording ends (on Telnyx, only after they start speaking).
@@ -182,10 +187,10 @@ object CallTree {
       *   Twilio, never on Telnyx.
       */
     abstract class Transcribed(
-      val maxLength: Option[Duration] = None,
-      val finishOnKey: Set[DTMF] = Set('#'),
-      val silenceTimeout: Option[Duration] = None
-    ) extends CallTree.HasContinuation {
+      maxLength: Option[Duration] = None,
+      finishOnKey: Set[DTMF] = Set('#'),
+      silenceTimeout: Option[Duration] = None
+    ) extends Base(maxLength, finishOnKey, silenceTimeout) {
       def handle(
         recordingUrl: URL,
         transcriptionText: Option[String],
