@@ -19,6 +19,9 @@ private trait TestCall {
       .map(_.collectFirst { case record: Node.Record => record })
       .someOrFail(Right(new NoSuchElementException("The server didn't ask for a recording")))
 
+  /** Posts `form` to `callbackUrl`, exactly as it is */
+  def sendForm(callbackUrl: URL, form: String): Task[Unit]
+
   def sendRecordingFailed(record: Node.Record): Task[Unit]
 
   def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit]
@@ -49,12 +52,17 @@ private object TestCall {
           override def advance: IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams.empty).map(_.nodes)
 
+          override def sendForm(callbackUrl: URL, form: String): Task[Unit] = {
+            val body = Body.fromString(form).contentType(MediaType.application.`x-www-form-urlencoded`)
+            ZIO.scoped[Any](routes.runZIO(Request.post(callbackUrl, body))).unit
+          }
+
           private def send[A](callbackUrl: URL, params: A)(implicit codec: HttpContentCodec[A]): Task[Unit] =
             ZIO
               .fromEither(codec.encode(params))
               .mapError(new IllegalArgumentException(_))
-              .flatMap(body => ZIO.scoped[Any](routes.runZIO(Request.post(callbackUrl, body))))
-              .unit
+              .flatMap(_.asString)
+              .flatMap(sendForm(callbackUrl, _))
 
           private def sendRecordingStatus(
             record: Node.Record,
