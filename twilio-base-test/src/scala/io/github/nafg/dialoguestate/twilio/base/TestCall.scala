@@ -1,6 +1,6 @@
 package io.github.nafg.dialoguestate.twilio.base
 
-import io.github.nafg.dialoguestate.{CallInfo, CallTree, PaymentResult, RequestVerificationMiddlewareService}
+import io.github.nafg.dialoguestate.{CallInfo, CallTree, DTMF, PaymentResult, RequestVerificationMiddlewareService}
 
 import scalatags.Text
 import zio.http.*
@@ -12,6 +12,9 @@ private trait TestCall {
 
   /** The nodes the server answers with when Twilio asks what the call does next */
   def advance: IO[CallTree.Failure, List[Node]]
+
+  /** [[advance]], when Twilio asks because the caller ended a recording with `key` */
+  def advanceWithKey(key: DTMF): IO[CallTree.Failure, List[Node]]
 
   /** The recording that [[advance]] asks for. Fails if it doesn't ask for one. */
   final def advanceToRecord: IO[CallTree.Failure, Node.Record] =
@@ -51,6 +54,9 @@ private object TestCall {
         new TestCall {
           override def advance: IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams.empty).map(_.nodes)
+
+          override def advanceWithKey(key: DTMF): IO[CallTree.Failure, List[Node]] =
+            advanceCall(callsStates, callInfo, QueryParams("Digits" -> key.toString)).map(_.nodes)
 
           private def send[A](callbackUrl: URL, params: A)(implicit codec: HttpContentCodec[A]): Task[Unit] =
             ZIO
