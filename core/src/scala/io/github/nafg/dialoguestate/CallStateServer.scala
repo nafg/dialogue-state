@@ -66,21 +66,21 @@ abstract class CallStateServer(
         }
 
     callState match {
-      case CallState.Ready(tree)                                 => postHandle(ZIO.succeed(tree))
-      case CallState.AwaitingDigits(tree)                        =>
+      case CallState.Ready(tree)                                   => postHandle(ZIO.succeed(tree))
+      case CallState.AwaitingDigits(tree)                          =>
         postHandle(
           ZIO
             .getOrFailWith(Left("Nothing entered"))(gatherResult(queryParams))
             .flatMap(tree.handle)
         )
-      case CallState.AwaitingPayment(tree)                       =>
+      case CallState.AwaitingPayment(tree)                         =>
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
-      case CallState.AwaitingRecording(tree, promise)            =>
-        awaitRecording(promise.await)(data => tree.handle(data.recordingUrl, recordingTerminator(queryParams)))
-      case CallState.AwaitingTranscribedRecording(tree, promise) =>
-        awaitRecording(promise.await) { data =>
-          tree.handle(data.recordingUrl, data.transcriptionText, recordingTerminator(queryParams))
+      case CallState.AwaitingRecording(tree, url)                  =>
+        awaitRecording(url.await)(tree.handle(_, recordingTerminator(queryParams)))
+      case CallState.AwaitingTranscribedRecording(tree, url, text) =>
+        awaitRecording(url.await <*> text.await) { case (url, text) =>
+          tree.handle(url, text, recordingTerminator(queryParams))
         }
     }
   }

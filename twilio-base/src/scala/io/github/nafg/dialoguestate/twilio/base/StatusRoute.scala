@@ -72,9 +72,6 @@ object StatusRoute {
     private def decodeUrl(string: String): Either[String, URL] =
       URL.decode(string).left.map(_.getMessage).filterOrElse(_.isAbsolute, s"Not an absolute URL: '$string'")
 
-    private implicit val urlSchema: Schema[URL] =
-      Schema[String].transformOrFail(decodeUrl, url => Right(url.encode))
-
     case class Recording(
       @fieldName("CallSid") callSid: String,
       @fieldName("RecordingStatus") outcome: Outcome,
@@ -95,7 +92,6 @@ object StatusRoute {
 
     case class Transcription(
       @fieldName("CallSid") callSid: String,
-      @fieldName("RecordingUrl") recordingUrl: URL,
       @fieldName("TranscriptionStatus") outcome: Outcome,
       @fieldName("TranscriptionText") text: Option[String]
     ) extends Params {

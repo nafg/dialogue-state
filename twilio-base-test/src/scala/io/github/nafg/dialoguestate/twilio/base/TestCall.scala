@@ -22,6 +22,9 @@ private trait TestCall {
   def sendRecordingFailed(record: Node.Record): Task[Unit]
 
   def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit]
+
+  /** Fails if `record` doesn't ask for a transcription */
+  def sendTranscriptionCompleted(record: Node.Record, text: String): Task[Unit]
 }
 
 private object TestCall {
@@ -68,6 +71,14 @@ private object TestCall {
 
           override def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit] =
             sendRecordingStatus(record, StatusRoute.Params.Outcome.Completed, Some(url))
+
+          override def sendTranscriptionCompleted(record: Node.Record, text: String): Task[Unit] =
+            ZIO.getOrFail(record.transcribeCallback).flatMap { callbackUrl =>
+              send(
+                callbackUrl,
+                StatusRoute.Params.Transcription(callInfo.callId, StatusRoute.Params.Outcome.Completed, Some(text))
+              )
+            }
         }
       }
   }

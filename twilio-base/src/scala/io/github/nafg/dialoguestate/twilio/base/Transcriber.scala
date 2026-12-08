@@ -1,6 +1,6 @@
 package io.github.nafg.dialoguestate.twilio.base
 
-import io.github.nafg.dialoguestate.{CallState, CallTree, RecordingResult}
+import io.github.nafg.dialoguestate.{CallState, CallTree}
 
 import zio.http.codec.HttpContentCodec
 import zio.http.{Path, Routes, URL}
@@ -24,8 +24,8 @@ object Transcriber       {
         state: CallState.AwaitingTranscribedRecording
       ): IO[String, Boolean] =
         params.completedUrl.flatMap {
-          case None      => state.data.fail("Recording failed. Please try again.")
-          case Some(url) => handle(url, state)
+          case None      => state.url.fail("Recording failed. Please try again.")
+          case Some(url) => state.url.succeed(url) *> handle(url, state)
         }
     }
 
@@ -51,7 +51,7 @@ object Transcriber       {
           params: StatusRoute.Params.Transcription,
           state: CallState.AwaitingTranscribedRecording
         ): UIO[Boolean] =
-          state.data.succeed(RecordingResult.Data.Transcribed(params.recordingUrl, params.completedText))
+          state.text.succeed(params.completedText)
       }
 
       override def transcriptionStatusRouteOpt: Option[TranscribedStatusRoute[StatusRoute.Params.Transcription]] =
@@ -72,7 +72,7 @@ object Transcriber       {
                 cause => ZIO.logErrorCause("Transcription failed", cause).as(Option.empty[String]),
                 text => ZIO.some(text)
               )
-              .flatMap(text => state.data.succeed(RecordingResult.Data.Transcribed(recordingUrl, text)))
+              .flatMap(state.text.succeed(_))
           }
       }
 
