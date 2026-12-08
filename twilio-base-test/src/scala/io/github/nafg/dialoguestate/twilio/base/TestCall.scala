@@ -4,17 +4,24 @@ import io.github.nafg.dialoguestate.{CallInfo, CallTree, PaymentResult, RequestV
 
 import scalatags.Text
 import zio.http.*
+import zio.http.codec.HttpContentCodec
 import zio.{IO, Task, UIO, ZIO}
 
 /** One call to a [[TwilioBaseCallStateServer]], driven the way Twilio drives it */
 private trait TestCall {
 
   /** The nodes the server answers with when Twilio asks what the call does next */
-  def next: IO[CallTree.Failure, List[Node]]
+  def advance: IO[CallTree.Failure, List[Node]]
 
-  def recordingFailed: Task[Unit]
+  /** The recording that [[advance]] asks for. Fails if it doesn't ask for one. */
+  final def advanceToRecord: IO[CallTree.Failure, Node.Record] =
+    advance
+      .map(_.collectFirst { case record: Node.Record => record })
+      .someOrFail(Right(new NoSuchElementException("The server didn't ask for a recording")))
 
-  def recordingCompleted(url: String): Task[Unit]
+  def sendRecordingFailed(record: Node.Record): Task[Unit]
+
+  def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit]
 }
 
 private object TestCall {
@@ -38,26 +45,29 @@ private object TestCall {
         val callInfo = CallInfo(callId = "CA0001", from = "+15550001", to = "+15550002")
         val routes   = verifiedEndpoints(callsStates).sandbox
 
-        def postRecordingStatus(params: (String, String)*): Task[Unit] =
-          ZIO
-            .scoped[Any](
-              routes.runZIO(
-                Request.post(
-                  URL(untranscribedRecordingStatusRoute.path),
-                  Body.fromURLEncodedForm(Form.fromStrings((("CallSid" -> callInfo.callId) +: params)*))
-                )
-              )
-            )
-            .unit
-
         new TestCall {
-          override def next: IO[CallTree.Failure, List[Node]] =
+          override def advance: IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams.empty).map(_.nodes)
 
-          override def recordingFailed: Task[Unit] = postRecordingStatus("RecordingStatus" -> "failed")
+          private def send[A](callbackUrl: URL, params: A)(implicit codec: HttpContentCodec[A]): Task[Unit] =
+            ZIO
+              .fromEither(codec.encode(params))
+              .mapError(new IllegalArgumentException(_))
+              .flatMap(body => ZIO.scoped[Any](routes.runZIO(Request.post(callbackUrl, body))))
+              .unit
 
-          override def recordingCompleted(url: String): Task[Unit] =
-            postRecordingStatus("RecordingStatus" -> "completed", "RecordingUrl" -> url)
+          private def sendRecordingStatus(
+            record: Node.Record,
+            outcome: StatusRoute.Params.Outcome,
+            url: Option[String] = None
+          ): Task[Unit] =
+            send(record.recordingStatusCallback, StatusRoute.Params.Recording(callInfo.callId, outcome, url))
+
+          override def sendRecordingFailed(record: Node.Record): Task[Unit] =
+            sendRecordingStatus(record, StatusRoute.Params.Outcome.Failed)
+
+          override def sendRecordingCompleted(record: Node.Record, url: String): Task[Unit] =
+            sendRecordingStatus(record, StatusRoute.Params.Outcome.Completed, Some(url))
         }
       }
   }
