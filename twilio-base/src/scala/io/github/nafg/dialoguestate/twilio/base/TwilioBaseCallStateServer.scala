@@ -13,7 +13,7 @@ import io.github.nafg.dialoguestate.{
 
 import scalatags.Text
 import zio.http.*
-import zio.{IO, Promise, UIO, ZIO}
+import zio.{IO, URIO, ZIO}
 
 abstract class TwilioBaseCallStateServer(
   rootPath: Path,
@@ -35,7 +35,7 @@ abstract class TwilioBaseCallStateServer(
       params.completedUrl.flatMap {
         case Some(url) => state.recording.url.succeed(url)
         case None      => state.recording.url.fail("Recording failed. Please try again.")
-      }
+      } *> state.recording.handle(state.callTree.handle)
   }
 
   private val transcriberStatusRoutes = transcriber.statusRoutes(rootPath)
@@ -91,7 +91,7 @@ abstract class TwilioBaseCallStateServer(
 
   protected def toNode(pay: CallTree.Pay): Node.Pay
 
-  override protected def interpretTree(callTree: CallTree): UIO[Result] =
+  override protected def interpretTree(callTree: CallTree): URIO[CallInfo, Result] =
     callTree match {
       case noCont: CallTree.NoContinuation              => ZIO.succeed(Result(toNodes(noCont)))
       case gather: CallTree.Gather.Base                 =>
@@ -110,8 +110,7 @@ abstract class TwilioBaseCallStateServer(
       case record: CallTree.Record.Transcribed          =>
         for {
           recording <- CallState.PendingRecording.make
-          text      <- Promise.make[Nothing, Option[String]]
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingTranscribedRecording(record, recording, text)))
+        } yield Result(List(toNode(record)), Some(CallState.AwaitingTranscribedRecording(record, recording)))
       case pay: CallTree.Pay                            =>
         ZIO.succeed(Result(List(toNode(pay)), Some(CallState.AwaitingPayment(pay))))
       case sequence: CallTree.Sequence.WithContinuation =>
@@ -125,9 +124,6 @@ abstract class TwilioBaseCallStateServer(
       case "hangup" => Some(RecordingResult.Terminator.Hangup)
       case other    => DTMF.all.find(_.toString == other).map(RecordingResult.Terminator.Key.apply)
     }
-
-  override protected def isCallOver(queryParams: QueryParams): Boolean =
-    queryParams.getAll("CallStatus").contains("completed")
 
   override protected def verifiedEndpoints(callsStates: CallsStates) =
     super.verifiedEndpoints(callsStates) ++

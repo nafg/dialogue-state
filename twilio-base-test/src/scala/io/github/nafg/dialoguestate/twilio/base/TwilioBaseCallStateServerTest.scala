@@ -17,13 +17,23 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
       ZIO.succeed(CallTree.Say(terminator.toString))
   }
 
-  private object sayText extends CallTree.Record.Transcribed {
+  private object crash extends CallTree.Record {
+    override def handle(recordingUrl: URL, terminator: Option[RecordingResult.Terminator]): CallTree.Callback =
+      CallTree.error("The database is down")
+  }
+
+  private class Save(saved: Ref[List[String]]) extends CallTree.Record {
+    override def handle(recordingUrl: URL, terminator: Option[RecordingResult.Terminator]): CallTree.Callback =
+      saved.update(_ :+ recordingUrl.encode).as(CallTree.empty)
+  }
+
+  private class SaveText(saved: Ref[List[String]]) extends CallTree.Record.Transcribed {
     override def handle(
       recordingUrl: URL,
       transcriptionText: Option[String],
       terminator: Option[RecordingResult.Terminator]
     ): CallTree.Callback =
-      ZIO.succeed(CallTree.Say(transcriptionText.getOrElse("No text")))
+      saved.update(_ ++ transcriptionText).as(CallTree.empty)
   }
 
   private def say(text: String) = List(Node.Say(text, TestCall.voice))
@@ -39,6 +49,14 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         after <- call.advance
       } yield assertTrue(after == say("Got the recording at https://example.com/recording"))
     },
+    test("if the call tree crashes handling a recording, the caller is told and asked to record again") {
+      for {
+        call   <- TestCall(crash)
+        record <- call.advanceToRecord
+        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        after  <- call.advance
+      } yield assertTrue(after == say("An error occurred") ++ List(Node.Pause(1), record))
+    },
     test("the call tree is told which key ended the recording, even if it was not ready right away") {
       for {
         call    <- TestCall(sayTerminator)
@@ -50,26 +68,48 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         said    <- call.advance
       } yield assertTrue(said == say(Some(RecordingResult.Terminator.Key('#')).toString))
     },
-    test("after a hangup, the call tree gets the recording with text that takes 7 seconds") {
+    test("the call tree gets a recording even if the caller hung up and the call makes no more requests") {
       for {
-        call   <- TestCall(sayText)
+        saved  <- Ref.make(List.empty[String])
+        call   <- TestCall(new Save(saved))
         record <- call.advanceToRecord
         _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
-        last   <- call.advanceAfterHangup.fork
-        _      <- TestClock.adjust(7.seconds)
-        _      <- call.sendTranscriptionCompleted(record, "hello")
-        said   <- last.join
-      } yield assertTrue(said == say("hello"))
+        result <- saved.get
+      } yield assertTrue(result == List("https://example.com/recording"))
     },
-    test("after a hangup, the call tree gets the recording without text that takes too long") {
+    test("the call tree gets a recording's text even if the caller hung up and the call makes no more requests") {
       for {
-        call   <- TestCall(sayText)
+        saved  <- Ref.make(List.empty[String])
+        call   <- TestCall(new SaveText(saved))
         record <- call.advanceToRecord
         _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
-        last   <- call.advanceAfterHangup.fork
-        _      <- TestClock.adjust(10.seconds)
-        said   <- last.join
-      } yield assertTrue(said == say("No text"))
+        _      <- call.sendTranscriptionCompleted(record, "hello")
+        result <- saved.get
+      } yield assertTrue(result == List("hello"))
+    },
+    test("the call tree gets a recording only once, even if the caller hangs up while a request is waiting for it") {
+      for {
+        saved       <- Ref.make(List.empty[String])
+        call        <- TestCall(new Save(saved))
+        record      <- call.advanceToRecord
+        afterKey    <- call.advanceWithKey('#').fork
+        _           <- TestClock.adjust(1.second)
+        afterHangup <- call.advanceWithKey('#').fork
+        _           <- TestClock.adjust(1.second)
+        _           <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _           <- afterKey.await *> afterHangup.await
+        result      <- saved.get
+      } yield assertTrue(result == List("https://example.com/recording"))
+    },
+    test("the call tree gets a recording only once, even if the provider sends the same callback twice") {
+      for {
+        saved  <- Ref.make(List.empty[String])
+        call   <- TestCall(new Save(saved))
+        record <- call.advanceToRecord
+        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        result <- saved.get
+      } yield assertTrue(result == List("https://example.com/recording"))
     }
   ) @@ TestAspect.timeout(30.seconds)
 }

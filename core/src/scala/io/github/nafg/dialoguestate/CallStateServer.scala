@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate
 
 import zio.http.*
-import zio.{IO, Ref, Task, UIO, ZIO, ZLayer, durationInt}
+import zio.{IO, Ref, Task, UIO, URIO, ZIO, ZLayer, durationInt}
 
 abstract class CallStateServer(
   rootPath: Path,
@@ -32,7 +32,7 @@ abstract class CallStateServer(
     * @return
     *   The result of interpreting the call tree
     */
-  protected def interpretTree(callTree: CallTree): UIO[Result]
+  protected def interpretTree(callTree: CallTree): URIO[CallInfo, Result]
 
   protected def gatherResult(queryParams: QueryParams): Option[String]
 
@@ -40,9 +40,6 @@ abstract class CallStateServer(
 
   /** How the caller ended a recording, according to the first request after it */
   protected def recordingTerminator(queryParams: QueryParams): Option[RecordingResult.Terminator]
-
-  /** Whether the call has ended, so that this is the last request for it */
-  protected def isCallOver(queryParams: QueryParams): Boolean
 
   private def interpretState(
     callState: CallState,
@@ -56,43 +53,27 @@ abstract class CallStateServer(
         }
         .flatMap(interpretTree)
 
-    def timeoutOrRetry[A](result: UIO[A]): ZIO[Any, Left[String, Nothing], A] =
-      result.timeoutFail(Left("Please wait..."))(
-        // Twilio gives up on a request after 15 seconds
-        if (isCallOver(queryParams)) 15.seconds else 5.seconds
-      )
-
     // A timeout fails outside postHandle, so the call state stays as it is and the next request waits for the same
-    // recording. A recording that did not complete goes through postHandle, which asks for a new one.
-    def awaitRecording[A](result: IO[String, A])(handle: A => CallTree.Callback) =
-      timeoutOrRetry(result.either)
-        .flatMap {
-          case Right(a)      => postHandle(handle(a))
-          case Left(refusal) => postHandle(ZIO.fail(Left(refusal)))
-        }
+    // recording. If `next` fails, that goes through postHandle, which asks for a new one.
+    def awaitNext(recording: CallState.PendingRecording) =
+      recording.terminator.update(_.orElse(recordingTerminator(queryParams))) *>
+        recording.next.await.either
+          .timeoutFail(Left("Please wait..."))(5.seconds)
+          .flatMap(next => postHandle(ZIO.fromEither(next.left.map(Left(_)))))
 
     callState match {
-      case CallState.Ready(tree)                                         => postHandle(ZIO.succeed(tree))
-      case CallState.AwaitingDigits(tree)                                =>
+      case CallState.Ready(tree)                                => postHandle(ZIO.succeed(tree))
+      case CallState.AwaitingDigits(tree)                       =>
         postHandle(
           ZIO
             .getOrFailWith(Left("Nothing entered"))(gatherResult(queryParams))
             .flatMap(tree.handle)
         )
-      case CallState.AwaitingPayment(tree)                               =>
+      case CallState.AwaitingPayment(tree)                      =>
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
-      case CallState.AwaitingRecording(tree, recording)                  =>
-        recording.terminator.succeed(recordingTerminator(queryParams)) *>
-          awaitRecording(recording.url.await <*> recording.terminator.await) { case (url, terminator) =>
-            tree.handle(url, terminator)
-          }
-      case CallState.AwaitingTranscribedRecording(tree, recording, text) =>
-        val awaitText = if (isCallOver(queryParams)) text.await.timeout(10.seconds).map(_.flatten) else text.await
-        recording.terminator.succeed(recordingTerminator(queryParams)) *>
-          awaitRecording(recording.url.await <*> awaitText <*> recording.terminator.await) {
-            case (url, text, terminator) => tree.handle(url, text, terminator)
-          }
+      case CallState.AwaitingRecording(_, recording)            => awaitNext(recording)
+      case CallState.AwaitingTranscribedRecording(_, recording) => awaitNext(recording)
     }
   }
 

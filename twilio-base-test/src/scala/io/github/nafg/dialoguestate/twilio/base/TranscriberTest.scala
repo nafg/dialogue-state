@@ -19,11 +19,13 @@ object TranscriberTest extends ZIOSpecDefault {
   override def spec: Spec[Any, Any] = suite("Transcriber.BuiltIn")(
     test("the call tree gets both the recording's URL and its text, even if the text arrives first") {
       for {
-        call   <- TestCall(sayUrlAndText)
-        record <- call.advanceToRecord
-        _      <- call.sendTranscriptionCompleted(record, "hello")
-        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
-        said   <- call.advance
+        call          <- TestCall(sayUrlAndText)
+        record        <- call.advanceToRecord
+        transcription <- call.sendTranscriptionCompleted(record, "hello").fork
+        _             <- TestClock.adjust(1.second)
+        _             <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _             <- transcription.join
+        said          <- call.advance
       } yield assertTrue(said == List(Node.Say("https://example.com/recording: hello", TestCall.voice)))
     }
   ) @@ TestAspect.timeout(30.seconds)

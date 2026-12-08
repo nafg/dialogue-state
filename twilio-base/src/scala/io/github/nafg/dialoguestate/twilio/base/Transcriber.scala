@@ -24,7 +24,7 @@ object Transcriber       {
         state: CallState.AwaitingTranscribedRecording
       ): IO[String, Boolean] =
         params.completedUrl.flatMap {
-          case None      => state.recording.url.fail("Recording failed. Please try again.")
+          case None      => state.recording.url.fail("Recording failed. Please try again.") *> state.handle(None)
           case Some(url) => state.recording.url.succeed(url) *> handle(url, state)
         }
     }
@@ -51,7 +51,7 @@ object Transcriber       {
           params: StatusRoute.Params.Transcription,
           state: CallState.AwaitingTranscribedRecording
         ): UIO[Boolean] =
-          state.text.succeed(params.completedText)
+          state.handle(params.completedText)
       }
 
       override def transcriptionStatusRouteOpt: Option[TranscribedStatusRoute[StatusRoute.Params.Transcription]] =
@@ -63,8 +63,8 @@ object Transcriber       {
   trait Custom extends Transcriber {
     final override def statusRoutes(rootPath: Path): StatusRoutes = new StatusRoutes {
       object recordingStatusRoute extends RecordingStatusRoute(rootPath) {
-        // The promise gets a value however the transcription ends, even if the provider gives up on this request,
-        // and it is interrupted: the call awaits that promise, and the recording exists either way.
+        // The recording is handled however the transcription ends, even if the provider gives up on this request, and
+        // it is interrupted: the call awaits that, and the recording exists either way.
         override protected def handle(recordingUrl: URL, state: CallState.AwaitingTranscribedRecording): UIO[Boolean] =
           ZIO.uninterruptibleMask { restore =>
             restore(transcribe(recordingUrl, state.callTree))
@@ -72,7 +72,7 @@ object Transcriber       {
                 cause => ZIO.logErrorCause("Transcription failed", cause).as(Option.empty[String]),
                 text => ZIO.some(text)
               )
-              .flatMap(state.text.succeed(_))
+              .flatMap(state.handle(_))
           }
       }
 
