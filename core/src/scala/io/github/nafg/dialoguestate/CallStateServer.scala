@@ -3,10 +3,14 @@ package io.github.nafg.dialoguestate
 import zio.http.*
 import zio.{IO, Ref, Task, UIO, ZIO, ZLayer, durationInt}
 
+/** @param serveCallsPage
+  *   Whether to serve `calls`, a page for debugging. Anyone can open it, so only turn it on in development.
+  */
 abstract class CallStateServer(
   rootPath: Path,
   mainCallTree: CallTree.Callback,
-  requestVerificationMiddlewareService: RequestVerificationMiddlewareService
+  requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
+  serveCallsPage: Boolean = false
 ) {
   protected class CallsStates(val states: Ref[Map[String, CallState]])
 
@@ -104,7 +108,7 @@ abstract class CallStateServer(
   def routes: UIO[Routes[Any, Throwable]] =
     makeCallsStates.map { callsStates =>
       verifiedEndpoints(callsStates) @@ requestVerificationMiddlewareService.middleware ++
-        callsEndpoint(callsStates)
+        (if (serveCallsPage) callsEndpoint(callsStates) else Routes.empty)
     }
 
   /** The endpoints the provider requests, which are served behind the request-verification middleware */
