@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate
 
 import zio.http.*
-import zio.{IO, Promise, Ref, Task, UIO, ZIO, ZLayer, durationInt}
+import zio.{IO, Ref, Task, UIO, ZIO, ZLayer, durationInt}
 
 abstract class CallStateServer(
   rootPath: Path,
@@ -38,17 +38,8 @@ abstract class CallStateServer(
 
   protected def paymentResult(queryParams: QueryParams): ZIO[Any, CallTree.Failure, PaymentResult]
 
-  /** Fails with a message for the caller when the recording did not complete */
-  protected def recordingResult(
-    queryParams: QueryParams,
-    promise: Promise[String, RecordingResult.Data.Untranscribed]
-  ): IO[String, RecordingResult.Untranscribed]
-
-  /** Fails with a message for the caller when the recording did not complete */
-  protected def transcribedRecordingResult(
-    queryParams: QueryParams,
-    promise: Promise[String, RecordingResult.Data.Transcribed]
-  ): IO[String, RecordingResult.Transcribed]
+  /** How the caller ended a recording, according to the first request after it */
+  protected def recordingTerminator(queryParams: QueryParams): Option[RecordingResult.Terminator]
 
   private def interpretState(
     callState: CallState,
@@ -86,9 +77,11 @@ abstract class CallStateServer(
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
       case CallState.AwaitingRecording(tree, promise)            =>
-        awaitRecording(recordingResult(queryParams, promise))(tree.handle)
+        awaitRecording(promise.await)(data => tree.handle(data.recordingUrl, recordingTerminator(queryParams)))
       case CallState.AwaitingTranscribedRecording(tree, promise) =>
-        awaitRecording(transcribedRecordingResult(queryParams, promise))(tree.handle)
+        awaitRecording(promise.await) { data =>
+          tree.handle(data.recordingUrl, data.transcriptionText, recordingTerminator(queryParams))
+        }
     }
   }
 
