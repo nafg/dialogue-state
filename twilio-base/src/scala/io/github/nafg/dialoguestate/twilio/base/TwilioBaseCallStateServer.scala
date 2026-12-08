@@ -23,60 +23,41 @@ abstract class TwilioBaseCallStateServer(
   transcriber: Transcriber = Transcriber.BuiltIn
 ) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService) {
 
-  private object untranscribedRecordingStatusRoute
-      extends StatusRoute[StatusRoute.Params.Recording, CallState.AwaitingRecording](
-        rootPath / "recordingStatusCallbackUntranscribed",
-        StatusRoute.StateType.Recording
-      ) {
+  private object recordingStatusRoute
+      extends StatusRoute[StatusRoute.Params.Recording](rootPath / "recordingStatusCallback") {
     override protected def handle(
       params: StatusRoute.Params.Recording,
       state: CallState.AwaitingRecording
     ): IO[String, Boolean] =
       params.completedUrl.flatMap {
-        case Some(url) => state.data.succeed(RecordingResult.Data.Untranscribed(url))
-        case None      => state.data.fail("Recording failed. Please try again.")
-      }
-  }
-
-  private object transcribedRecordingStatusRoute
-      extends StatusRoute[StatusRoute.Params.Recording, CallState.AwaitingTranscribedRecording](
-        rootPath / "recordingStatusCallbackTranscribed",
-        StatusRoute.StateType.TranscribedRecording
-      ) {
-    override protected def handle(
-      params: StatusRoute.Params.Recording,
-      state: CallState.AwaitingTranscribedRecording
-    ): IO[String, Boolean] =
-      params.completedUrl.flatMap {
         case None      => state.data.fail("Recording failed. Please try again.")
         case Some(url) =>
-          transcriber match {
-            case Transcriber.BuiltIn        => ZIO.succeed(false)
-            case custom: Transcriber.Custom =>
+          (state.callTree, transcriber) match {
+            case (_: CallTree.Record, _)                                           =>
+              state.data.succeed(RecordingResult.Data(url, None))
+            case (_: CallTree.Record.Transcribed, Transcriber.BuiltIn)             => ZIO.succeed(false)
+            case (record: CallTree.Record.Transcribed, custom: Transcriber.Custom) =>
               // The promise gets a value however the transcription ends, even if the provider gives up on this request,
               // and it is interrupted: the call awaits that promise, and the recording exists either way.
               ZIO.uninterruptibleMask { restore =>
-                restore(custom.transcribe(url, state.callTree))
+                restore(custom.transcribe(url, record))
                   .foldCauseZIO(
                     cause => ZIO.logErrorCause("Transcription failed", cause).as(Option.empty[String]),
                     text => ZIO.some(text)
                   )
-                  .flatMap(text => state.data.succeed(RecordingResult.Data.Transcribed(url, text)))
+                  .flatMap(text => state.data.succeed(RecordingResult.Data(url, text)))
               }
           }
       }
   }
 
   private object transcriptionStatusRoute
-      extends StatusRoute[StatusRoute.Params.Transcription, CallState.AwaitingTranscribedRecording](
-        rootPath / "transcriptionStatusCallback",
-        StatusRoute.StateType.TranscribedRecording
-      ) {
+      extends StatusRoute[StatusRoute.Params.Transcription](rootPath / "transcriptionStatusCallback") {
     override protected def handle(
       params: StatusRoute.Params.Transcription,
-      state: CallState.AwaitingTranscribedRecording
+      state: CallState.AwaitingRecording
     ): UIO[Boolean] =
-      state.data.succeed(RecordingResult.Data.Transcribed(params.recordingUrl, params.completedText))
+      state.data.succeed(RecordingResult.Data(params.recordingUrl, params.completedText))
   }
 
   protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String]
@@ -112,27 +93,17 @@ abstract class TwilioBaseCallStateServer(
       case CallTree.Sequence.NoContinuationOnly(elems) => elems.flatMap(toNodes)
     }
 
-  private def toNode(record: CallTree.Record.Base): Node.Record = {
-    val (recordingStatusRoute, transcriptionStatusRouteOpt) =
-      record match {
-        case _: CallTree.Record             => (untranscribedRecordingStatusRoute, None)
-        case _: CallTree.Record.Transcribed =>
-          (
-            transcribedRecordingStatusRoute,
-            transcriber match {
-              case Transcriber.BuiltIn   => Some(transcriptionStatusRoute)
-              case _: Transcriber.Custom => None
-            }
-          )
-      }
+  private def toNode(record: CallTree.Record.Base): Node.Record =
     Node.Record(
       finishOnKey = record.finishOnKey,
       maxLength = record.maxLength.map(_.toSeconds.toInt),
       silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
       recordingStatusCallback = URL(recordingStatusRoute.path),
-      transcribeCallback = transcriptionStatusRouteOpt.map(statusRoute => URL(statusRoute.path))
+      transcribeCallback = (record, transcriber) match {
+        case (_: CallTree.Record.Transcribed, Transcriber.BuiltIn) => Some(URL(transcriptionStatusRoute.path))
+        case _                                                     => None
+      }
     )
-  }
 
   protected def toNode(pay: CallTree.Pay): Node.Pay
 
@@ -148,14 +119,10 @@ abstract class TwilioBaseCallStateServer(
             timeout = gather.timeout
           )(toNodes(gather.message)*)
         ZIO.succeed(Result(List(node), Some(CallState.AwaitingDigits(gather))))
-      case record: CallTree.Record                      =>
+      case record: CallTree.Record.Base                 =>
         for {
-          promise <- Promise.make[String, RecordingResult.Data.Untranscribed]
+          promise <- Promise.make[String, RecordingResult.Data]
         } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, promise)))
-      case record: CallTree.Record.Transcribed          =>
-        for {
-          promise <- Promise.make[String, RecordingResult.Data.Transcribed]
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingTranscribedRecording(record, promise)))
       case pay: CallTree.Pay                            =>
         ZIO.succeed(Result(List(toNode(pay)), Some(CallState.AwaitingPayment(pay))))
       case sequence: CallTree.Sequence.WithContinuation =>
@@ -172,9 +139,5 @@ abstract class TwilioBaseCallStateServer(
 
   override protected def verifiedEndpoints(callsStates: CallsStates) =
     super.verifiedEndpoints(callsStates) ++
-      Routes(
-        untranscribedRecordingStatusRoute.route(callsStates.states),
-        transcribedRecordingStatusRoute.route(callsStates.states),
-        transcriptionStatusRoute.route(callsStates.states)
-      )
+      Routes(recordingStatusRoute.route(callsStates.states), transcriptionStatusRoute.route(callsStates.states))
 }

@@ -9,9 +9,8 @@ object RecordingResult {
     case class Key(dtmf: DTMF) extends Terminator
   }
 
-  sealed trait Data
-  object Data {
-    case class Untranscribed(recordingUrl: URL)                                  extends Data
-    case class Transcribed(recordingUrl: URL, transcriptionText: Option[String]) extends Data
-  }
+  /** @param transcriptionText
+    *   `None` if the recording could not be transcribed, or wasn't meant to be
+    */
+  case class Data(recordingUrl: URL, transcriptionText: Option[String])
 }
