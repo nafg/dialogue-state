@@ -131,6 +131,9 @@ abstract class TwilioBaseCallStateServer(
       case other    => DTMF.all.find(_.toString == other).map(RecordingResult.Terminator.Key.apply)
     }
 
+  override protected def isCallOver(queryParams: QueryParams): Boolean =
+    queryParams.getAll("CallStatus").contains("completed")
+
   override protected def verifiedEndpoints(callsStates: CallsStates) =
     super.verifiedEndpoints(callsStates) ++
       Routes(untranscribedRecordingStatusRoute.route(callsStates.states)) ++

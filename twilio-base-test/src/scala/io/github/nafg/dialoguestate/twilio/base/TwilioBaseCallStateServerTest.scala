@@ -17,6 +17,15 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
       ZIO.succeed(CallTree.Say(terminator.toString))
   }
 
+  private object sayText extends CallTree.Record.Transcribed {
+    override def handle(
+      recordingUrl: URL,
+      transcriptionText: Option[String],
+      terminator: Option[RecordingResult.Terminator]
+    ): CallTree.Callback =
+      ZIO.succeed(CallTree.Say(transcriptionText.getOrElse("No text")))
+  }
+
   private def say(text: String) = List(Node.Say(text, TestCall.voice))
 
   override def spec: Spec[Any, Any] = suite("TwilioBaseCallStateServer")(
@@ -40,6 +49,27 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         _       <- call.sendRecordingCompleted(record, "https://example.com/recording")
         said    <- call.advance
       } yield assertTrue(said == say(Some(RecordingResult.Terminator.Key('#')).toString))
+    },
+    test("after a hangup, the call tree gets the recording with text that takes 7 seconds") {
+      for {
+        call   <- TestCall(sayText)
+        record <- call.advanceToRecord
+        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        last   <- call.advanceAfterHangup.fork
+        _      <- TestClock.adjust(7.seconds)
+        _      <- call.sendTranscriptionCompleted(record, "hello")
+        said   <- last.join
+      } yield assertTrue(said == say("hello"))
+    },
+    test("after a hangup, the call tree gets the recording without text that takes too long") {
+      for {
+        call   <- TestCall(sayText)
+        record <- call.advanceToRecord
+        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        last   <- call.advanceAfterHangup.fork
+        _      <- TestClock.adjust(10.seconds)
+        said   <- last.join
+      } yield assertTrue(said == say("No text"))
     }
   ) @@ TestAspect.timeout(30.seconds)
 }

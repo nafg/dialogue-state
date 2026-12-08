@@ -41,6 +41,9 @@ abstract class CallStateServer(
   /** How the caller ended a recording, according to the first request after it */
   protected def recordingTerminator(queryParams: QueryParams): Option[RecordingResult.Terminator]
 
+  /** Whether the call has ended, so that this is the last request for it */
+  protected def isCallOver(queryParams: QueryParams): Boolean
+
   private def interpretState(
     callState: CallState,
     queryParams: QueryParams
@@ -54,7 +57,10 @@ abstract class CallStateServer(
         .flatMap(interpretTree)
 
     def timeoutOrRetry[A](result: UIO[A]): ZIO[Any, Left[String, Nothing], A] =
-      result.timeoutFail(Left("Please wait..."))(5.seconds)
+      result.timeoutFail(Left("Please wait..."))(
+        // Twilio gives up on a request after 15 seconds
+        if (isCallOver(queryParams)) 15.seconds else 5.seconds
+      )
 
     // A timeout fails outside postHandle, so the call state stays as it is and the next request waits for the same
     // recording. A recording that did not complete goes through postHandle, which asks for a new one.
@@ -80,8 +86,9 @@ abstract class CallStateServer(
         terminator.succeed(recordingTerminator(queryParams)) *>
           awaitRecording(url.await <*> terminator.await) { case (url, terminator) => tree.handle(url, terminator) }
       case CallState.AwaitingTranscribedRecording(tree, url, text, terminator) =>
+        val awaitText = if (isCallOver(queryParams)) text.await.timeout(10.seconds).map(_.flatten) else text.await
         terminator.succeed(recordingTerminator(queryParams)) *>
-          awaitRecording(url.await <*> text.await <*> terminator.await) { case (url, text, terminator) =>
+          awaitRecording(url.await <*> awaitText <*> terminator.await) { case (url, text, terminator) =>
             tree.handle(url, text, terminator)
           }
     }
