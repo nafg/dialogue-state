@@ -10,6 +10,7 @@ projects:
     extends: template-cross-all
     folder: ./core
   dialogue-state-core-test:
+    dependencies: dev.zio::zio-http-testkit:3.12.0
     dependsOn: dialogue-state-core
     extends: template-common-test
     folder: ./core-test
