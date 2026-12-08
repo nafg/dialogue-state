@@ -13,7 +13,7 @@ import io.github.nafg.dialoguestate.{
 
 import scalatags.Text
 import zio.http.*
-import zio.{IO, Promise, UIO, ZIO}
+import zio.{IO, Promise, Ref, UIO, ZIO}
 
 abstract class TwilioBaseCallStateServer(
   rootPath: Path,
@@ -107,15 +107,17 @@ abstract class TwilioBaseCallStateServer(
         for {
           url        <- Promise.make[String, URL]
           terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, url, terminator)))
+          isHandled  <- Ref.make(false)
+        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, url, terminator, isHandled)))
       case record: CallTree.Record.Transcribed          =>
         for {
           url        <- Promise.make[String, URL]
           text       <- Promise.make[Nothing, Option[String]]
           terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
+          isHandled  <- Ref.make(false)
         } yield Result(
           List(toNode(record)),
-          Some(CallState.AwaitingTranscribedRecording(record, url, text, terminator))
+          Some(CallState.AwaitingTranscribedRecording(record, url, text, terminator, isHandled))
         )
       case pay: CallTree.Pay                            =>
         ZIO.succeed(Result(List(toNode(pay)), Some(CallState.AwaitingPayment(pay))))

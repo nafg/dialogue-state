@@ -70,6 +70,26 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         _      <- TestClock.adjust(10.seconds)
         said   <- last.join
       } yield assertTrue(said == say("No text"))
+    },
+    test("the call tree gets a recording only once if the caller hangs up right after it") {
+      for {
+        timesHandled <- Ref.make(0)
+        call         <- TestCall(new CallTree.Record {
+                          override def handle(
+                            recordingUrl: URL,
+                            terminator: Option[RecordingResult.Terminator]
+                          ): CallTree.Callback =
+                            timesHandled.update(_ + 1).as(CallTree.empty)
+                        })
+        record       <- call.advanceToRecord
+        afterKey     <- call.advanceWithKey('#').fork
+        _            <- TestClock.adjust(1.second)
+        afterHangup  <- call.advanceAfterHangup.fork
+        _            <- TestClock.adjust(1.second)
+        _            <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _            <- afterKey.await *> afterHangup.await
+        times        <- timesHandled.get
+      } yield assertTrue(times == 1)
     }
   ) @@ TestAspect.timeout(30.seconds)
 }

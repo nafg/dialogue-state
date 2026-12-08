@@ -64,31 +64,37 @@ abstract class CallStateServer(
 
     // A timeout fails outside postHandle, so the call state stays as it is and the next request waits for the same
     // recording. A recording that did not complete goes through postHandle, which asks for a new one.
-    def awaitRecording[A](result: IO[String, A])(handle: A => CallTree.Callback) =
+    def awaitRecording[A](result: IO[String, A], isHandled: Ref[Boolean])(handle: A => CallTree.Callback) =
       timeoutOrRetry(result.either)
-        .flatMap {
-          case Right(a)      => postHandle(handle(a))
-          case Left(refusal) => postHandle(ZIO.fail(Left(refusal)))
+        .flatMap { resultOrRefusal =>
+          ZIO.ifZIO(isHandled.getAndSet(true))(
+            // If the caller hangs up while a request is waiting here, another one comes and waits too
+            onTrue = ZIO.fail(Left("Please wait...")),
+            onFalse = postHandle(resultOrRefusal.fold(refusal => CallTree.invalid(refusal), handle))
+              .onError(_ => isHandled.set(false))
+          )
         }
 
     callState match {
-      case CallState.Ready(tree)                                               => postHandle(ZIO.succeed(tree))
-      case CallState.AwaitingDigits(tree)                                      =>
+      case CallState.Ready(tree)                                         => postHandle(ZIO.succeed(tree))
+      case CallState.AwaitingDigits(tree)                                =>
         postHandle(
           ZIO
             .getOrFailWith(Left("Nothing entered"))(gatherResult(queryParams))
             .flatMap(tree.handle)
         )
-      case CallState.AwaitingPayment(tree)                                     =>
+      case CallState.AwaitingPayment(tree)                               =>
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
-      case CallState.AwaitingRecording(tree, url, terminator)                  =>
+      case CallState.AwaitingRecording(tree, url, terminator, isHandled) =>
         terminator.succeed(recordingTerminator(queryParams)) *>
-          awaitRecording(url.await <*> terminator.await) { case (url, terminator) => tree.handle(url, terminator) }
-      case CallState.AwaitingTranscribedRecording(tree, url, text, terminator) =>
+          awaitRecording(url.await <*> terminator.await, isHandled) { case (url, terminator) =>
+            tree.handle(url, terminator)
+          }
+      case CallState.AwaitingTranscribedRecording(tree, url, text, terminator, isHandled) =>
         val awaitText = if (isCallOver(queryParams)) text.await.timeout(10.seconds).map(_.flatten) else text.await
         terminator.succeed(recordingTerminator(queryParams)) *>
-          awaitRecording(url.await <*> awaitText <*> terminator.await) { case (url, text, terminator) =>
+          awaitRecording(url.await <*> awaitText <*> terminator.await, isHandled) { case (url, text, terminator) =>
             tree.handle(url, text, terminator)
           }
     }
