@@ -27,14 +27,16 @@ private trait TestCall {
 private object TestCall {
   val voice = Voice("man")
 
-  def apply(callTree: CallTree): UIO[TestCall] = new Server(callTree).startCall
+  def apply(callTree: CallTree, transcriber: Transcriber = Transcriber.BuiltIn): UIO[TestCall] =
+    new Server(callTree, transcriber).startCall
 
-  private class Server(callTree: CallTree)
+  private class Server(callTree: CallTree, transcriber: Transcriber)
       extends TwilioBaseCallStateServer(
         rootPath = Path.root,
         mainCallTree = ZIO.succeed(callTree),
         voice = voice,
-        requestVerificationMiddlewareService = RequestVerificationMiddlewareService.NoVerification
+        requestVerificationMiddlewareService = RequestVerificationMiddlewareService.NoVerification,
+        transcriber = transcriber
       ) {
     override protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String] = ???
     override protected def toNode(pay: CallTree.Pay): Node.Pay                                            = ???
