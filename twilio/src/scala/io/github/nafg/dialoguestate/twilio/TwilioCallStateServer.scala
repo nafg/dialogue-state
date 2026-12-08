@@ -9,19 +9,24 @@ import io.github.nafg.dialoguestate.{CallInfo, CallTree, PaymentResult, RequestV
 import zio.ZIO
 import zio.http.{Path, QueryParams}
 
+/** @param serveCallsPage
+  *   Whether to serve `calls`, a page for debugging. Anyone can open it, so only turn it on in development.
+  */
 class TwilioCallStateServer(
   rootPath: Path,
   mainCallTree: CallTree.Callback,
   voice: Voice,
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
   paymentConnector: Option[String] = None,
-  transcriber: Transcriber = Transcriber.BuiltIn
+  transcriber: Transcriber = Transcriber.BuiltIn,
+  serveCallsPage: Boolean = false
 ) extends TwilioBaseCallStateServer(
       rootPath = rootPath,
       mainCallTree = mainCallTree,
       voice = voice,
       requestVerificationMiddlewareService = requestVerificationMiddlewareService,
-      transcriber = transcriber
+      transcriber = transcriber,
+      serveCallsPage = serveCallsPage
     ) {
   override protected def toNode(pay: CallTree.Pay): Node.Pay =
     Node.Pay(

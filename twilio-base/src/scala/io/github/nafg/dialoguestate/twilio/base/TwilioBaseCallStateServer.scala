@@ -15,13 +15,17 @@ import scalatags.Text
 import zio.http.*
 import zio.{IO, Promise, UIO, ZIO}
 
+/** @param serveCallsPage
+  *   Whether to serve `calls`, a page for debugging. Anyone can open it, so only turn it on in development.
+  */
 abstract class TwilioBaseCallStateServer(
   rootPath: Path,
   mainCallTree: CallTree.Callback,
   voice: Voice,
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
-  transcriber: Transcriber = Transcriber.BuiltIn
-) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService) {
+  transcriber: Transcriber = Transcriber.BuiltIn,
+  serveCallsPage: Boolean = false
+) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService, serveCallsPage) {
 
   private object untranscribedRecordingStatusRoute
       extends StatusRoute[StatusRoute.Params.Recording, CallState.AwaitingRecording](
