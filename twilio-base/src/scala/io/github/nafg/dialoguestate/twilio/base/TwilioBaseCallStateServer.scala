@@ -105,13 +105,18 @@ abstract class TwilioBaseCallStateServer(
         ZIO.succeed(Result(List(node), Some(CallState.AwaitingDigits(gather))))
       case record: CallTree.Record                      =>
         for {
-          url <- Promise.make[String, URL]
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, url)))
+          url        <- Promise.make[String, URL]
+          terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
+        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, url, terminator)))
       case record: CallTree.Record.Transcribed          =>
         for {
-          url  <- Promise.make[String, URL]
-          text <- Promise.make[Nothing, Option[String]]
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingTranscribedRecording(record, url, text)))
+          url        <- Promise.make[String, URL]
+          text       <- Promise.make[Nothing, Option[String]]
+          terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
+        } yield Result(
+          List(toNode(record)),
+          Some(CallState.AwaitingTranscribedRecording(record, url, text, terminator))
+        )
       case pay: CallTree.Pay                            =>
         ZIO.succeed(Result(List(toNode(pay)), Some(CallState.AwaitingPayment(pay))))
       case sequence: CallTree.Sequence.WithContinuation =>
