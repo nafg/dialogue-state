@@ -88,6 +88,12 @@ val Gather = TypedTag[String]("Gather", modifiers = Nil, void = false)
 
 This bypasses ScalaTags' HTML validation which rejects PascalCase XML elements like `<Gather>`.
 
+### What the Providers Really Do
+
+Don't write or change code because of something Twilio or Telnyx seems to do, or that their documentation implies. Look
+it up in [docs/provider-behavior.md](docs/provider-behavior.md), which lists what was seen in real calls. If it isn't
+there, make a test call, as that page explains, and add what you see to it.
+
 ## Testing Framework
 
 **CallTreeTester**: Framework for unit testing CallTree programs by simulating caller interactions.
