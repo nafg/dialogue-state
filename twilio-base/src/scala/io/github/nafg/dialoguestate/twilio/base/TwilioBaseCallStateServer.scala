@@ -38,7 +38,46 @@ abstract class TwilioBaseCallStateServer(
       }
   }
 
-  private val transcriberStatusRoutes = transcriber.statusRoutes(rootPath)
+  private object transcribedRecordingStatusRoute
+      extends StatusRoute[StatusRoute.Params.Recording, CallState.AwaitingTranscribedRecording](
+        rootPath / "recordingStatusCallbackTranscribed",
+        StatusRoute.StateType.TranscribedRecording
+      ) {
+    override protected def handle(
+      params: StatusRoute.Params.Recording,
+      state: CallState.AwaitingTranscribedRecording
+    ): IO[String, Boolean] =
+      params.completedUrl.flatMap {
+        case None      => state.data.fail("Recording failed. Please try again.")
+        case Some(url) =>
+          transcriber match {
+            case Transcriber.BuiltIn        => ZIO.succeed(false)
+            case custom: Transcriber.Custom =>
+              // The promise gets a value however the transcription ends, even if the provider gives up on this request,
+              // and it is interrupted: the call awaits that promise, and the recording exists either way.
+              ZIO.uninterruptibleMask { restore =>
+                restore(custom.transcribe(url, state.callTree))
+                  .foldCauseZIO(
+                    cause => ZIO.logErrorCause("Transcription failed", cause).as(Option.empty[String]),
+                    text => ZIO.some(text)
+                  )
+                  .flatMap(text => state.data.succeed(RecordingResult.Data.Transcribed(url, text)))
+              }
+          }
+      }
+  }
+
+  private object transcriptionStatusRoute
+      extends StatusRoute[StatusRoute.Params.Transcription, CallState.AwaitingTranscribedRecording](
+        rootPath / "transcriptionStatusCallback",
+        StatusRoute.StateType.TranscribedRecording
+      ) {
+    override protected def handle(
+      params: StatusRoute.Params.Transcription,
+      state: CallState.AwaitingTranscribedRecording
+    ): UIO[Boolean] =
+      state.data.succeed(RecordingResult.Data.Transcribed(params.recordingUrl, params.completedText))
+  }
 
   protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String]
 
@@ -78,7 +117,13 @@ abstract class TwilioBaseCallStateServer(
       record match {
         case _: CallTree.Record             => (untranscribedRecordingStatusRoute, None)
         case _: CallTree.Record.Transcribed =>
-          (transcriberStatusRoutes.recordingStatusRoute, transcriberStatusRoutes.transcriptionStatusRouteOpt)
+          (
+            transcribedRecordingStatusRoute,
+            transcriber match {
+              case Transcriber.BuiltIn   => Some(transcriptionStatusRoute)
+              case _: Transcriber.Custom => None
+            }
+          )
       }
     Node.Record(
       finishOnKey = record.finishOnKey,
@@ -127,6 +172,9 @@ abstract class TwilioBaseCallStateServer(
 
   override protected def verifiedEndpoints(callsStates: CallsStates) =
     super.verifiedEndpoints(callsStates) ++
-      Routes(untranscribedRecordingStatusRoute.route(callsStates.states)) ++
-      transcriberStatusRoutes.routes(callsStates.states)
+      Routes(
+        untranscribedRecordingStatusRoute.route(callsStates.states),
+        transcribedRecordingStatusRoute.route(callsStates.states),
+        transcriptionStatusRoute.route(callsStates.states)
+      )
 }
