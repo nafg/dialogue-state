@@ -16,6 +16,9 @@ private trait TestCall {
   /** [[advance]], when Twilio asks because the caller ended a recording with `key` */
   def advanceWithKey(key: DTMF): IO[CallTree.Failure, List[Node]]
 
+  /** [[advance]], when Twilio asks for the last time, because the caller hung up */
+  def advanceAfterHangup: IO[CallTree.Failure, List[Node]]
+
   /** The recording that [[advance]] asks for. Fails if it doesn't ask for one. */
   final def advanceToRecord: IO[CallTree.Failure, Node.Record] =
     advance
@@ -57,6 +60,9 @@ private object TestCall {
 
           override def advanceWithKey(key: DTMF): IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams("Digits" -> key.toString)).map(_.nodes)
+
+          override def advanceAfterHangup: IO[CallTree.Failure, List[Node]] =
+            advanceCall(callsStates, callInfo, QueryParams("CallStatus" -> "completed")).map(_.nodes)
 
           private def send[A](callbackUrl: URL, params: A)(implicit codec: HttpContentCodec[A]): Task[Unit] =
             ZIO
