@@ -7,11 +7,14 @@ import zio.http.codec.HttpContentCodec
 import zio.http.{Path, Routes, URL}
 import zio.{IO, Ref, Task, UIO, ZIO}
 
-/** How a server's `CallTree.Record.Transcribed` recordings are transcribed */
-sealed trait Transcriber {
-  def statusRoutes: Transcriber.StatusRoutes
+trait Transcriber[-A] {
+
+  /** The text of `input`, made from the recording that answers `callTree`. If it fails or is interrupted, the recording
+    * has no transcription.
+    */
+  def handle(input: A, callTree: CallTree.Record.Transcribed): Task[String]
 }
-object Transcriber       {
+object Transcriber {
   protected abstract class TranscribedStatusRoute[P <: StatusRoute.Params: HttpContentCodec](path: Path)
       extends StatusRoute[P, CallState.AwaitingTranscribedRecording](path, StatusRoute.StateType.TranscribedRecording) {
     def nested(prefix: Path): TranscribedStatusRoute[P] = new TranscribedStatusRoute[P](prefix ++ path) {
@@ -52,10 +55,8 @@ object Transcriber       {
       recordingStatusRoute.route(callStates).toRoutes ++
         Routes.fromIterable(transcriptionStatusRouteOpt.map(_.route(callStates)))
   }
-
-  /** The provider (Twilio or Telnyx) transcribes them */
-  case object BuiltIn extends Transcriber {
-    override val statusRoutes: StatusRoutes = new StatusRoutes {
+  object StatusRoutes       {
+    object BuiltIn extends StatusRoutes {
       object recordingStatusRoute extends RecordingStatusRoute {
         override protected def handle(recordingUrl: URL, state: CallState.AwaitingTranscribedRecording): UIO[Boolean] =
           ZIO.succeed(false)
@@ -73,17 +74,14 @@ object Transcriber       {
       override def transcriptionStatusRouteOpt: Option[TranscribedStatusRoute[StatusRoute.Params.Transcription]] =
         Some(transcriptionStatusRoute)
     }
-  }
 
-  /** The application transcribes them itself, instead of the provider */
-  trait Custom extends Transcriber {
-    final override val statusRoutes: StatusRoutes = new StatusRoutes {
+    implicit class Custom(transcriber: Transcriber[URL]) extends StatusRoutes {
       object recordingStatusRoute extends RecordingStatusRoute {
         // The promise gets a value however the transcription ends, even if the provider gives up on this request,
         // and it is interrupted: the call awaits that promise, and the recording exists either way.
         override protected def handle(recordingUrl: URL, state: CallState.AwaitingTranscribedRecording): UIO[Boolean] =
           ZIO.uninterruptibleMask { restore =>
-            restore(transcribe(recordingUrl, state.callTree))
+            restore(transcriber.handle(recordingUrl, state.callTree))
               .foldCauseZIO(
                 cause => ZIO.logErrorCause("Transcription failed", cause).as(Option.empty[String]),
                 text => ZIO.some(text)
@@ -94,10 +92,5 @@ object Transcriber       {
 
       override def transcriptionStatusRouteOpt: None.type = None
     }
-
-    /** The text of the recording at `recordingUrl`, which answers `callTree`. If it fails or is interrupted, the
-      * recording has no transcription.
-      */
-    protected def transcribe(recordingUrl: URL, callTree: CallTree.Record.Transcribed): Task[String]
   }
 }
