@@ -1,7 +1,9 @@
 package io.github.nafg.dialoguestate
 
+import java.util.UUID
+
 import zio.http.URL
-import zio.{Promise, UIO}
+import zio.{Promise, Random, UIO}
 
 sealed trait CallState {
   def callTree: CallTree
@@ -17,15 +19,20 @@ object CallState       {
     text: Promise[Nothing, Option[String]]
   ) extends CallState
 
+  /** @param id
+    *   Tells this recording apart from the others made during the call
+    */
   case class PendingRecording(
+    id: UUID,
     url: Promise[String, URL],
     terminator: Promise[Nothing, Option[RecordingResult.Terminator]]
   )
   object PendingRecording {
     def make: UIO[PendingRecording] =
       for {
+        id         <- Random.nextUUID
         url        <- Promise.make[String, URL]
         terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
-      } yield PendingRecording(url, terminator)
+      } yield PendingRecording(id, url, terminator)
   }
 }
