@@ -77,7 +77,7 @@ abstract class TwilioBaseCallStateServer(
       case CallTree.Sequence.NoContinuationOnly(elems) => elems.flatMap(toNodes)
     }
 
-  private def toNode(record: CallTree.Record.Base): Node.Record = {
+  private def toNode(record: CallTree.Record.Base, recording: CallState.PendingRecording): Node.Record = {
     val (recordingStatusRoute, transcriptionStatusRouteOpt) =
       record match {
         case _: CallTree.Record             => (untranscribedRecordingStatusRoute, None)
@@ -88,8 +88,8 @@ abstract class TwilioBaseCallStateServer(
       finishOnKey = record.finishOnKey,
       maxLength = record.maxLength.map(_.toSeconds.toInt),
       silenceTimeout = record.silenceTimeout.map(_.toSeconds.toInt),
-      recordingStatusCallback = URL(recordingStatusRoute.path),
-      transcribeCallback = transcriptionStatusRouteOpt.map(statusRoute => URL(statusRoute.path))
+      recordingStatusCallback = recordingStatusRoute.callbackUrl(recording),
+      transcribeCallback = transcriptionStatusRouteOpt.map(_.callbackUrl(recording))
     )
   }
 
@@ -110,12 +110,15 @@ abstract class TwilioBaseCallStateServer(
       case record: CallTree.Record                      =>
         for {
           recording <- CallState.PendingRecording.make
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, recording)))
+        } yield Result(List(toNode(record, recording)), Some(CallState.AwaitingRecording(record, recording)))
       case record: CallTree.Record.Transcribed          =>
         for {
           recording <- CallState.PendingRecording.make
           text      <- Promise.make[Nothing, Option[String]]
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingTranscribedRecording(record, recording, text)))
+        } yield Result(
+          List(toNode(record, recording)),
+          Some(CallState.AwaitingTranscribedRecording(record, recording, text))
+        )
       case pay: CallTree.Pay                            =>
         ZIO.succeed(Result(List(toNode(pay)), Some(CallState.AwaitingPayment(pay))))
       case sequence: CallTree.Sequence.WithContinuation =>

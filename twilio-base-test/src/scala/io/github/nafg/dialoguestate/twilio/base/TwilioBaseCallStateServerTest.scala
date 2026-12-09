@@ -39,6 +39,17 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         after <- call.advance
       } yield assertTrue(after == say("Got the recording at https://example.com/recording"))
     },
+    test("a callback about an earlier recording doesn't answer the one the call is waiting for") {
+      for {
+        call    <- TestCall(record)
+        earlier <- call.advanceToRecord
+        _       <- call.sendRecordingFailed(earlier)
+        current <- call.advanceToRecord
+        _       <- call.sendRecordingCompleted(earlier, "https://example.com/earlier")
+        _       <- call.sendRecordingCompleted(current, "https://example.com/current")
+        after   <- call.advance
+      } yield assertTrue(after == say("Got the recording at https://example.com/current"))
+    },
     test("the call tree is told which key ended the recording, even if it was not ready right away") {
       for {
         call    <- TestCall(sayTerminator)

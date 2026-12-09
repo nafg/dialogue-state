@@ -1,41 +1,49 @@
 package io.github.nafg.dialoguestate.twilio.base
 
+import java.util.UUID
+
 import scala.reflect.ClassTag
 
 import io.github.nafg.dialoguestate.CallState
 
 import zio.http.*
-import zio.http.codec.HttpContentCodec
+import zio.http.codec.{HttpContentCodec, PathCodec}
 import zio.http.endpoint.{AuthType, Endpoint}
 import zio.schema.annotation.fieldName
 import zio.schema.{DeriveSchema, Schema}
 import zio.{IO, Ref, ZIO}
 
 abstract class StatusRoute[ParamsType <: StatusRoute.Params: HttpContentCodec, StateType <: CallState](
-  val path: Path,
+  path: Path,
   stateType: StatusRoute.StateType[StateType]
 ) {
   protected def handle(params: ParamsType, state: StateType): ZIO[Any, String, Boolean]
 
-  private def endpoint: Endpoint[Unit, ParamsType, String, String, AuthType.None] =
-    Endpoint(RoutePattern.POST / path.encode)
+  private val pathCodec = PathCodec(path.encode) / PathCodec.uuid("recordingId")
+
+  /** Where the provider should post statuses about `recording` */
+  def callbackUrl(recording: CallState.PendingRecording): URL =
+    URL(pathCodec.format(recording.id).fold(sys.error, identity))
+
+  private def endpoint: Endpoint[UUID, (UUID, ParamsType), String, String, AuthType.None] =
+    Endpoint(RoutePattern.POST / pathCodec)
       .in[ParamsType]
       .out[String]
       .outError[String](Status.NotFound)
 
   /** Serves this endpoint. Each status received is passed to `handle`, along with the state of the status's call in
-    * `callsStates`. Responds 404 with the failure message if that call is unknown, isn't in the state this endpoint
-    * expects, or `handle` fails.
+    * `callsStates`. Responds 404 with the failure message if that call is unknown, isn't waiting for the recording that
+    * the status is about, or `handle` fails.
     */
   def route(callsStates: Ref[Map[String, CallState]]): Route[Any, Nothing] =
-    endpoint.implement { params =>
+    endpoint.implement { case (recordingId, params) =>
       val sid = params.callSid
       for {
         states    <- callsStates.get
         maybeState = states.get(sid)
         _         <- ZIO.logDebug(s"Call $sid state: $maybeState")
         callState <- ZIO.getOrFailWith(s"Call $sid not found")(maybeState)
-        state     <- stateType.extractZIO(sid, callState)
+        state     <- stateType.extractZIO(sid, recordingId, callState)
         updated   <- handle(params, state)
       } yield s"updated=$updated"
     }
@@ -106,15 +114,19 @@ object StatusRoute {
   }
 
   /** The state a call must be awaiting, for a status endpoint to handle a status about it */
-  sealed abstract class StateType[A <: CallState: ClassTag](val noun: String) {
-    def extractZIO(sid: String, callState: CallState): IO[String, A] =
+  sealed abstract class StateType[A <: CallState: ClassTag](
+    val noun: String,
+    recording: A => CallState.PendingRecording
+  ) {
+    def extractZIO(sid: String, recordingId: UUID, callState: CallState): IO[String, A] =
       callState match {
-        case state: A => ZIO.succeed(state)
-        case _        => ZIO.fail(s"Call $sid was not awaiting a $noun")
+        case state: A if recording(state).id == recordingId => ZIO.succeed(state)
+        case _ => ZIO.fail(s"Call $sid was not awaiting $noun $recordingId")
       }
   }
-  object StateType                                                            {
-    case object Recording            extends StateType[CallState.AwaitingRecording]("recording")
-    case object TranscribedRecording extends StateType[CallState.AwaitingTranscribedRecording]("transcribed recording")
+  object StateType {
+    case object Recording extends StateType[CallState.AwaitingRecording]("recording", _.recording)
+    case object TranscribedRecording
+        extends StateType[CallState.AwaitingTranscribedRecording]("transcribed recording", _.recording)
   }
 }
