@@ -23,7 +23,7 @@ abstract class TwilioBaseCallStateServer(
   mainCallTree: CallTree.Callback,
   voice: Voice,
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
-  transcriber: Transcriber = Transcriber.BuiltIn,
+  transcriberRoutes: Transcriber.StatusRoutes = Transcriber.StatusRoutes.BuiltIn,
   serveCallsPage: Boolean = false
 ) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService, serveCallsPage) {
 
@@ -42,7 +42,7 @@ abstract class TwilioBaseCallStateServer(
       }
   }
 
-  private val transcriberStatusRoutes = transcriber.statusRoutes(rootPath)
+  private val transcriberStatusRoutes = transcriberRoutes.nested(rootPath)
 
   protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String]
 

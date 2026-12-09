@@ -3,7 +3,7 @@ package io.github.nafg.dialoguestate.twilio
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
-import io.github.nafg.dialoguestate.twilio.base.{HtmlUi, Node, Transcriber, TwilioBaseCallStateServer, Voice}
+import io.github.nafg.dialoguestate.twilio.base.*
 import io.github.nafg.dialoguestate.{CallInfo, CallTree, PaymentResult, RequestVerificationMiddlewareService}
 
 import zio.ZIO
@@ -18,14 +18,14 @@ class TwilioCallStateServer(
   voice: Voice,
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
   paymentConnector: Option[String] = None,
-  transcriber: Transcriber = Transcriber.BuiltIn,
+  transcriberStatusRoutes: Transcriber.StatusRoutes = Transcriber.StatusRoutes.BuiltIn,
   serveCallsPage: Boolean = false
 ) extends TwilioBaseCallStateServer(
       rootPath = rootPath,
       mainCallTree = mainCallTree,
       voice = voice,
       requestVerificationMiddlewareService = requestVerificationMiddlewareService,
-      transcriber = transcriber,
+      transcriberRoutes = transcriberStatusRoutes,
       serveCallsPage = serveCallsPage
     ) {
   override protected def toNode(pay: CallTree.Pay): Node.Pay =

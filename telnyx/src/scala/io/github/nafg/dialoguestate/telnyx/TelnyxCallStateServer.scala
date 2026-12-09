@@ -14,14 +14,14 @@ class TelnyxCallStateServer(
   rootPath: Path,
   mainCallTree: CallTree.Callback,
   voice: Voice,
-  transcriber: Transcriber = Transcriber.BuiltIn,
+  transcriberStatusRoutes: Transcriber.StatusRoutes = Transcriber.StatusRoutes.BuiltIn,
   serveCallsPage: Boolean = false
 ) extends TwilioBaseCallStateServer(
       rootPath = rootPath,
       mainCallTree = mainCallTree,
       voice = voice,
       requestVerificationMiddlewareService = RequestVerificationMiddlewareService.NoVerification,
-      transcriber = transcriber,
+      transcriberRoutes = transcriberStatusRoutes,
       serveCallsPage = serveCallsPage
     ) {
   override protected def toNode(pay: CallTree.Pay): Node.Pay =
