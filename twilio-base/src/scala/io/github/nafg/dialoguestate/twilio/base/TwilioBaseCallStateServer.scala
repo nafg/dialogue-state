@@ -37,8 +37,8 @@ abstract class TwilioBaseCallStateServer(
       state: CallState.AwaitingRecording
     ): IO[String, Boolean] =
       params.completedUrl.flatMap {
-        case Some(url) => state.url.succeed(url)
-        case None      => state.url.fail("Recording failed. Please try again.")
+        case Some(url) => state.recording.url.succeed(url)
+        case None      => state.recording.url.fail("Recording failed. Please try again.")
       }
   }
 
@@ -109,18 +109,13 @@ abstract class TwilioBaseCallStateServer(
         ZIO.succeed(Result(List(node), Some(CallState.AwaitingDigits(gather))))
       case record: CallTree.Record                      =>
         for {
-          url        <- Promise.make[String, URL]
-          terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
-        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, url, terminator)))
+          recording <- CallState.PendingRecording.make
+        } yield Result(List(toNode(record)), Some(CallState.AwaitingRecording(record, recording)))
       case record: CallTree.Record.Transcribed          =>
         for {
-          url        <- Promise.make[String, URL]
-          text       <- Promise.make[Nothing, Option[String]]
-          terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
-        } yield Result(
-          List(toNode(record)),
-          Some(CallState.AwaitingTranscribedRecording(record, url, text, terminator))
-        )
+          recording <- CallState.PendingRecording.make
+          text      <- Promise.make[Nothing, Option[String]]
+        } yield Result(List(toNode(record)), Some(CallState.AwaitingTranscribedRecording(record, recording, text)))
       case pay: CallTree.Pay                            =>
         ZIO.succeed(Result(List(toNode(pay)), Some(CallState.AwaitingPayment(pay))))
       case sequence: CallTree.Sequence.WithContinuation =>

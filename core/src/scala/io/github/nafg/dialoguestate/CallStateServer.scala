@@ -76,24 +76,26 @@ abstract class CallStateServer(
         }
 
     callState match {
-      case CallState.Ready(tree)                                               => postHandle(ZIO.succeed(tree))
-      case CallState.AwaitingDigits(tree)                                      =>
+      case CallState.Ready(tree)                                         => postHandle(ZIO.succeed(tree))
+      case CallState.AwaitingDigits(tree)                                =>
         postHandle(
           ZIO
             .getOrFailWith(Left("Nothing entered"))(gatherResult(queryParams))
             .flatMap(tree.handle)
         )
-      case CallState.AwaitingPayment(tree)                                     =>
+      case CallState.AwaitingPayment(tree)                               =>
         paymentResult(queryParams)
           .flatMap(result => postHandle(tree.handle(result)))
-      case CallState.AwaitingRecording(tree, url, terminator)                  =>
-        terminator.succeed(recordingTerminator(queryParams)) *>
-          awaitRecording(url.await <*> terminator.await) { case (url, terminator) => tree.handle(url, terminator) }
-      case CallState.AwaitingTranscribedRecording(tree, url, text, terminator) =>
+      case CallState.AwaitingRecording(tree, recording)                  =>
+        recording.terminator.succeed(recordingTerminator(queryParams)) *>
+          awaitRecording(recording.url.await <*> recording.terminator.await) { case (url, terminator) =>
+            tree.handle(url, terminator)
+          }
+      case CallState.AwaitingTranscribedRecording(tree, recording, text) =>
         val awaitText = if (isCallOver(queryParams)) text.await.timeout(10.seconds).map(_.flatten) else text.await
-        terminator.succeed(recordingTerminator(queryParams)) *>
-          awaitRecording(url.await <*> awaitText <*> terminator.await) { case (url, text, terminator) =>
-            tree.handle(url, text, terminator)
+        recording.terminator.succeed(recordingTerminator(queryParams)) *>
+          awaitRecording(recording.url.await <*> awaitText <*> recording.terminator.await) {
+            case (url, text, terminator) => tree.handle(url, text, terminator)
           }
     }
   }
