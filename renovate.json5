@@ -46,5 +46,17 @@
       ],
       datasourceTemplate: 'maven',
     },
+    {
+      customType: 'regex',
+      managerFilePatterns: [
+        '/^README\\.md$/',
+      ],
+      matchStrings: [
+        '"io\\.github\\.nafg\\.dialogue-state" %% "[^"]+" % "(?<currentValue>[^"]+)"',
+        'io\\.github\\.nafg\\.dialogue-state::[^:]+:(?<currentValue>\\S+)',
+      ],
+      datasourceTemplate: 'maven',
+      depNameTemplate: 'io.github.nafg.dialogue-state:dialogue-state-core_3',
+    },
   ],
 }
