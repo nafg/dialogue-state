@@ -1,0 +1,3 @@
+[env]
+# Credentials, such as for provider-probes, from the git-ignored .env; mise skips it if it doesn't exist
+_.file = ".env"

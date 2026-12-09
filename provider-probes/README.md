@@ -12,9 +12,11 @@ This isn't part of the tests or CI. Run it by hand, from the repository's root. 
 library is set in `bleep.yaml` for Linux on x86-64; on another machine, change its classifier.
 
     bleep run provider-probes -- --provider twilio --twilio-profile <Twilio CLI profile> [--times <n>] [<scenario>...]
-    bleep run provider-probes -- --provider telnyx --telnyx-env-file <file with TELNYX_API_KEY=...> [--times <n>] [<scenario>...]
+    bleep run provider-probes -- --provider telnyx [--times <n>] [<scenario>...]
 
-A Telnyx account needs an enabled outbound voice profile, which the temporary connection uses to call the app.
+Telnyx's API key is `TELNYX_API_KEY`. The repository's `mise.toml` sets it, with any other variable, from `.env` at the
+repository's root, which git ignores. A Telnyx account also needs an enabled outbound voice profile, which the
+temporary connection uses to call the app.
 
 With no scenarios, it runs them all. It creates a temporary app at the provider, and deletes it at the end, with the
 recordings and transcriptions that the provider's requests named. If it can't, it says `NOT CLEANED UP`. A recording

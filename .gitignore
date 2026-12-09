@@ -6,4 +6,7 @@ hs_err_pid*
 
 .bleep
 .bsp
+
+# Credentials, such as for provider-probes
+.env
 /.metals/

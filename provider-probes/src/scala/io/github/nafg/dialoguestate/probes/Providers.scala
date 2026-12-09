@@ -52,7 +52,7 @@ object Provider {
     def name: String
     def title: String
 
-    /** The command-line options that give its credentials */
+    /** How to give it its credentials, for the usage message */
     def usage: String
 
     /** The provider, if `options` has its credentials */
@@ -243,9 +243,10 @@ final class TelnyxProvider(apiKey: String) extends Provider {
 object TelnyxProvider extends Provider.Kind {
   override def name  = "telnyx"
   override def title = "Telnyx"
-  override def usage = "--telnyx-env-file <a file with a line TELNYX_API_KEY=...>"
+  override def usage = "(with the API key in TELNYX_API_KEY)"
 
-  override def fromOptions(options: Map[String, String]) = options.get("telnyx-env-file").map(fromEnvFile)
+  override def fromOptions(options: Map[String, String]) =
+    sys.env.get("TELNYX_API_KEY").map(key => ZIO.succeed(TelnyxProvider(key)))
 
   private final case class Data[A](data: A)
   private object Data {
@@ -255,11 +256,4 @@ object TelnyxProvider extends Provider.Kind {
   private final case class Id(id: String) derives JsonDecoder
 
   private final case class Profile(id: String, enabled: Boolean) derives JsonDecoder
-
-  private def fromEnvFile(file: String) =
-    ZIO
-      .attemptBlocking(Files.readAllLines(Path.of(file)).asScala)
-      .map(_.collectFirst { case s"TELNYX_API_KEY=$key" => key.trim.replaceAll("^(['\"])(.*)\\1$", "$2") })
-      .someOrFail(RuntimeException(s"No TELNYX_API_KEY in $file"))
-      .map(TelnyxProvider(_))
 }
