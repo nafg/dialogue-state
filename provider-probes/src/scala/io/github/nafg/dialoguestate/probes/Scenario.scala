@@ -68,5 +68,8 @@ object Scenario {
       case _                      => "didn't happen"
     }
 
-  val all: List[Scenario] = Nil
+  val sentence: CallerStep.Say =
+    CallerStep.Say("The weather is very nice today, so I am going for a walk in the park.", "weather.ogg")
+
+  val all: List[Scenario] = RecordingEnded.all
 }
