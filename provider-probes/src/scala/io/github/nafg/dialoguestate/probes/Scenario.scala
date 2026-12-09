@@ -1,0 +1,72 @@
+package io.github.nafg.dialoguestate.probes
+
+import java.time.{Duration, Instant}
+
+import io.github.nafg.dialoguestate.CallTree
+
+/** One thing the caller does. Waiting for something the caller hears, rather than for some time, makes a step happen at
+  * the same point in the call every time.
+  */
+enum CallerStep(val description: String) {
+  case WaitForBeep extends CallerStep("waits for the beep")
+
+  /** Stays silent */
+  case Wait(seconds: Double)
+      extends CallerStep(s"waits ${BigDecimal(seconds).bigDecimal.stripTrailingZeros.toPlainString} seconds")
+
+  /** Plays `clip`, a file in `provider-probes/clips` that says `text` */
+  case Say(text: String, clip: String) extends CallerStep(s"says \"$text\"")
+  case Press(key: Char)                extends CallerStep(s"presses $key")
+  case HangUp                          extends CallerStep("hangs up")
+}
+
+/** A request that the provider made to the app */
+final case class ProviderRequest(at: Instant, path: String, params: Map[String, String]) {
+  def param(name: String): Option[String] = params.get(name)
+}
+
+/** What happened in one call: the provider's requests, in the order they came, and when the caller started each step */
+final case class ObservedCall(requests: Vector[ProviderRequest], steps: Vector[(Instant, CallerStep)]) {
+  def started(step: CallerStep): Option[Instant] = steps.collectFirst { case (at, `step`) => at }
+
+  def callRequestsAfter(step: CallerStep): Vector[ProviderRequest] =
+    started(step).fold(Vector.empty)(at => requests.filter(r => r.path == "/call" && r.at.isAfter(at)))
+
+  def recordingStatusCallback: Option[ProviderRequest] = requests.find(_.path.startsWith("/recordingStatusCallback"))
+
+  def transcriptionCallback: Option[ProviderRequest] = requests.find(_.path.startsWith("/transcriptionStatusCallback"))
+}
+
+/** A call to make: what the app does, what the caller does, and the facts to read off the call */
+trait Scenario {
+
+  /** Names the scenario on the command line and in the results */
+  def name: String
+  def title: String
+
+  /** What the app does, for the report. What the caller does is described from `caller`. */
+  def appDescription: String
+  def callTree: CallTree
+  def caller: List[CallerStep]
+
+  /** How long to go on watching for requests after the last call, for callbacks that come late */
+  def watchSeconds: Int = 15
+
+  /** A status to answer `request` with, instead of the app's answer */
+  def refusal(request: ProviderRequest): Option[zio.http.Status] = None
+
+  /** Each fact's name, and what this call showed */
+  def facts(call: ObservedCall): List[(String, String)]
+}
+
+object Scenario {
+
+  /** The seconds from `from` to `to`, to a tenth, or that one of them didn't happen */
+  def seconds(from: Option[Instant], to: Option[Instant]): String =
+    (from, to) match {
+      case (Some(from), Some(to)) => f"${math.round(Duration.between(from, to).toMillis / 100.0) / 10.0}%.1f s"
+      case _                      => "didn't happen"
+    }
+
+  val all: List[Scenario] = Nil
+}
