@@ -1,10 +1,10 @@
 package io.github.nafg.dialoguestate.twilio.base
 
 import io.github.nafg.dialoguestate.twilio.base.StatusRoute.Params
-import io.github.nafg.dialoguestate.{CallState, CallTree}
+import io.github.nafg.dialoguestate.{CallState, CallTree, StrictClient}
 
 import zio.http.codec.HttpContentCodec
-import zio.http.{Path, Routes, URL}
+import zio.http.{Path, Response, Routes, URL}
 import zio.{IO, Ref, Task, UIO, ZIO}
 
 trait Transcriber[-A] {
@@ -13,8 +13,20 @@ trait Transcriber[-A] {
     * has no transcription.
     */
   def handle(input: A, callTree: CallTree.Record.Transcribed): Task[String]
+
+  /** Turns a `B` into an `A` with `f`, then handles that */
+  def contramap[B](f: B => A): Transcriber[B] = (input, callTree) => Transcriber.this.handle(f(input), callTree)
+
+  /** Turns a `B` into an `A` with `f`, then handles that */
+  def contramapZIO[B](f: B => Task[A]): Transcriber[B] =
+    (input, callTree) => f(input).flatMap(Transcriber.this.handle(_, callTree))
 }
 object Transcriber {
+
+  /** Downloads each recording with `client`, then has `transcriber` make the text from the response */
+  def downloading(client: StrictClient)(transcriber: Transcriber[Response]): Transcriber[URL] =
+    transcriber.contramapZIO(client.get)
+
   protected abstract class TranscribedStatusRoute[P <: StatusRoute.Params: HttpContentCodec](path: Path)
       extends StatusRoute[P, CallState.AwaitingTranscribedRecording](path, StatusRoute.StateType.TranscribedRecording) {
     def nested(prefix: Path): TranscribedStatusRoute[P] = new TranscribedStatusRoute[P](prefix ++ path) {
