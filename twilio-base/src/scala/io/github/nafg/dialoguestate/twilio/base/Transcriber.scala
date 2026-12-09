@@ -1,5 +1,6 @@
 package io.github.nafg.dialoguestate.twilio.base
 
+import io.github.nafg.dialoguestate.twilio.base.StatusRoute.Params
 import io.github.nafg.dialoguestate.{CallState, CallTree}
 
 import zio.http.codec.HttpContentCodec
@@ -8,15 +9,30 @@ import zio.{IO, Ref, Task, UIO, ZIO}
 
 /** How a server's `CallTree.Record.Transcribed` recordings are transcribed */
 sealed trait Transcriber {
-  def statusRoutes(rootPath: Path): Transcriber.StatusRoutes
+  def statusRoutes: Transcriber.StatusRoutes
 }
 object Transcriber       {
-  sealed trait StatusRoutes {
-    abstract class TranscribedStatusRoute[P <: StatusRoute.Params: HttpContentCodec](path: Path)
-        extends StatusRoute[P, CallState.AwaitingTranscribedRecording](path, StatusRoute.StateType.TranscribedRecording)
+  protected abstract class TranscribedStatusRoute[P <: StatusRoute.Params: HttpContentCodec](path: Path)
+      extends StatusRoute[P, CallState.AwaitingTranscribedRecording](path, StatusRoute.StateType.TranscribedRecording) {
+    def nested(prefix: Path): TranscribedStatusRoute[P] = new TranscribedStatusRoute[P](prefix ++ path) {
+      override protected def handle(
+        params: P,
+        state: CallState.AwaitingTranscribedRecording
+      ): ZIO[Any, String, Boolean] =
+        TranscribedStatusRoute.this.handle(params, state)
+    }
+  }
 
-    abstract class RecordingStatusRoute(rootPath: Path)
-        extends TranscribedStatusRoute[StatusRoute.Params.Recording](rootPath / "recordingStatusCallbackTranscribed") {
+  sealed trait StatusRoutes {
+    def nested(prefix: Path): StatusRoutes = new StatusRoutes {
+      override def recordingStatusRoute: TranscribedStatusRoute[Params.Recording]                    =
+        StatusRoutes.this.recordingStatusRoute.nested(prefix)
+      override def transcriptionStatusRouteOpt: Option[TranscribedStatusRoute[Params.Transcription]] =
+        StatusRoutes.this.transcriptionStatusRouteOpt.map(_.nested(prefix))
+    }
+
+    protected abstract class RecordingStatusRoute
+        extends TranscribedStatusRoute[StatusRoute.Params.Recording](Path.root / "recordingStatusCallbackTranscribed") {
       protected def handle(recordingUrl: URL, state: CallState.AwaitingTranscribedRecording): UIO[Boolean]
 
       final override protected def handle(
@@ -39,14 +55,14 @@ object Transcriber       {
 
   /** The provider (Twilio or Telnyx) transcribes them */
   case object BuiltIn extends Transcriber {
-    override def statusRoutes(rootPath: Path): StatusRoutes = new StatusRoutes {
-      object recordingStatusRoute extends RecordingStatusRoute(rootPath) {
+    override val statusRoutes: StatusRoutes = new StatusRoutes {
+      object recordingStatusRoute extends RecordingStatusRoute {
         override protected def handle(recordingUrl: URL, state: CallState.AwaitingTranscribedRecording): UIO[Boolean] =
           ZIO.succeed(false)
       }
 
       private object transcriptionStatusRoute
-          extends TranscribedStatusRoute[StatusRoute.Params.Transcription](rootPath / "transcriptionStatusCallback") {
+          extends TranscribedStatusRoute[StatusRoute.Params.Transcription](Path.root / "transcriptionStatusCallback") {
         override protected def handle(
           params: StatusRoute.Params.Transcription,
           state: CallState.AwaitingTranscribedRecording
@@ -61,8 +77,8 @@ object Transcriber       {
 
   /** The application transcribes them itself, instead of the provider */
   trait Custom extends Transcriber {
-    final override def statusRoutes(rootPath: Path): StatusRoutes = new StatusRoutes {
-      object recordingStatusRoute extends RecordingStatusRoute(rootPath) {
+    final override val statusRoutes: StatusRoutes = new StatusRoutes {
+      object recordingStatusRoute extends RecordingStatusRoute {
         // The promise gets a value however the transcription ends, even if the provider gives up on this request,
         // and it is interrupted: the call awaits that promise, and the recording exists either way.
         override protected def handle(recordingUrl: URL, state: CallState.AwaitingTranscribedRecording): UIO[Boolean] =

@@ -42,7 +42,7 @@ abstract class TwilioBaseCallStateServer(
       }
   }
 
-  private val transcriberStatusRoutes = transcriber.statusRoutes(rootPath)
+  private val transcriberStatusRoutes = transcriber.statusRoutes.nested(rootPath)
 
   protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String]
 
