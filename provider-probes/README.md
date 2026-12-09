@@ -14,7 +14,8 @@ library is set in `bleep.yaml` for Linux on x86-64; on another machine, change i
     bleep run provider-probes -- --provider twilio --twilio-profile <Twilio CLI profile> [--times <n>] [<scenario>...]
     bleep run provider-probes -- --provider telnyx [--times <n>] [<scenario>...]
 
-Telnyx's API key is `TELNYX_API_KEY`. A Telnyx account also needs an enabled outbound voice profile, which the
+Telnyx's API key is `TELNYX_API_KEY`. The repository's `mise.toml` sets it, with any other variable, from `.env` at the
+repository's root, which git ignores. A Telnyx account also needs an enabled outbound voice profile, which the
 temporary connection uses to call the app.
 
 With no scenarios, it runs them all. It creates a temporary app at the provider, and deletes it at the end, with the
