@@ -52,7 +52,9 @@ projects:
     dependsOn: twilio-base
     extends: template-common-test
   twilio-test:
-    dependsOn: twilio
+    dependsOn:
+    - dialogue-state-core-test
+    - twilio
     extends: template-common-test
 scripts:
   publish:

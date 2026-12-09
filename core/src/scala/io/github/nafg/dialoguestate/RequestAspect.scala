@@ -65,4 +65,27 @@ object RequestAspect                                                            
           ZIO.succeed(response)
       }
   }
+
+  /** Makes a client fail with [[AuthorizationOnlyTo.Error]], sending nothing, when a request with an `Authorization`
+    * header is for another origin (scheme, host or port) than `allowed`'s
+    */
+  case class AuthorizationOnlyTo(allowed: URL) extends RequestAspect {
+    override protected def request[R](url: URL, headers: Headers, send: (URL, Headers) => ZIO[R, Throwable, Response])(
+      implicit trace: Trace
+    ): ZIO[R, Throwable, Response] =
+      if (headers.contains(Header.Authorization.name) && origin(url) != origin(allowed))
+        ZIO.fail(AuthorizationOnlyTo.Error(url, allowed))
+      else
+        send(url, headers)
+  }
+  object AuthorizationOnlyTo {
+
+    /** A request for `url` had credentials that are only for `allowed`'s origin, so it wasn't sent */
+    case class Error(url: URL, allowed: URL)
+        extends Exception(
+          s"Didn't send a request for ${url.encode}, because its credentials are only for ${allowed.encode}"
+        )
+  }
+
+  private def origin(url: URL) = (url.scheme, url.host, url.portOrDefault)
 }
