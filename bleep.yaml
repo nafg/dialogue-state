@@ -20,7 +20,7 @@ projects:
       publication:
         classifier: linux-x86_64
     - com.ngrok:ngrok-java:1.1.1
-    - dev.zio::zio-json-yaml:1.1.0
+    - dev.zio::zio-json-yaml:1.1.3
     dependsOn:
     - telnyx
     - twilio
