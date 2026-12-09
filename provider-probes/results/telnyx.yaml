@@ -1,0 +1,128 @@
+recording-ended-by-key:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Digits in the next call request:
+      none: 3
+    Seconds from the next call request to the recording's status callback:
+      0.0 s: 2
+      -0.1 s: 1
+recording-ended-by-hanging-up:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Call requests after hanging up:
+      none: 3
+    CallStatus in the recording's status callback:
+      completed: 3
+    Seconds from hanging up to the recording's status callback:
+      0.5 s: 1
+      1.9 s: 1
+      0.4 s: 1
+recording-ended-by-silence:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Call request during the silence:
+      none: 3
+    Seconds from the end of the sentence to the call request:
+      didn't happen: 3
+recording-ended-by-max-length:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Digits in the next call request:
+      none: 3
+    Seconds from the start of the sentence to the next call request:
+      2.9 s: 1
+      1.6 s: 1
+      1.7 s: 1
+recording-ended-by-key-then-hanging-up:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Call requests after the key:
+      none: 2
+      '1: no Digits': 1
+    Their CallStatus:
+      no requests: 2
+      in-progress: 1
+    Seconds between the first two of them:
+      didn't happen: 3
+recording-silent-and-short:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    RecordingStatus in the recording's status callback:
+      completed: 3
+    RecordingDuration in the recording's status callback:
+      '0': 3
+transcription-of-a-sentence:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    TranscriptionStatus:
+      completed: 3
+    TranscriptionText:
+      '"Channel 1: the weather is very nice today so I am going for a walk in the park"': 3
+    Seconds from the key to the transcription callback:
+      8.0 s: 1
+      7.9 s: 1
+      7.2 s: 1
+    RecordingUrl in the transcription callback:
+      empty: 3
+    CallStatus in the transcription callback:
+      in_progress: 3
+    Digits in the redirected call requests:
+      none: 3
+transcription-of-a-word:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    TranscriptionStatus:
+      completed: 3
+    TranscriptionText:
+      '"Channel 1: yes"': 3
+    Seconds from the key to the transcription callback:
+      7.4 s: 2
+      14.4 s: 1
+transcription-of-silence:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    TranscriptionStatus:
+      completed: 3
+    TranscriptionText:
+      '""': 3
+    Seconds from the key to the transcription callback:
+      6.7 s: 1
+      8.3 s: 1
+      7.4 s: 1
+missing-file-in-a-menu:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Call requests after the first:
+      '0': 3
+    The call ended before the caller hung up:
+      'yes': 3
+missing-file-in-a-menu-control:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Call requests after the first:
+      '0': 3
+    The call ended before the caller hung up:
+      'yes': 3
+retries-after-not-found:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Recording status callbacks in the 60 seconds from the first:
+      '1': 3
+retries-after-server-error:
+  last run: '2026-12-09'
+  calls: 3
+  facts:
+    Recording status callbacks in the 60 seconds from the first:
+      '1': 3
