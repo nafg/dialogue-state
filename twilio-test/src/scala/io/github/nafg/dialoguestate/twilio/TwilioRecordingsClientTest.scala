@@ -23,6 +23,17 @@ object TwilioRecordingsClientTest extends ZIOSpecDefault {
         for {
           error <- get(url"https://example.com/recording").flip
         } yield assertTrue(error.isInstanceOf[RequestAspect.AuthorizationOnlyTo.Error])
+      },
+      test("sends the credentials to the API it's given, such as another region's") {
+        (for {
+          _   <- TestClient.addRoutes(Routes(Method.GET / "recording" -> AuthEcho.handler))
+          res <- get(url"https://api.dublin.ie1.twilio.com/recording")
+        } yield assertTrue(res.header(Header.Authorization).contains(credentials.authorization)))
+          .provide(
+            TestClient.layer,
+            ZLayer.succeed(credentials),
+            TwilioRecordingsClient.layer(url"https://api.dublin.ie1.twilio.com")
+          )
       }
-    ).provide(TestClient.layer, ZLayer.succeed(credentials), TwilioRecordingsClient.layer)
+    ).provide(TestClient.layer, ZLayer.succeed(credentials), TwilioRecordingsClient.layer())
 }
