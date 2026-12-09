@@ -13,6 +13,20 @@ projects:
     dependsOn: dialogue-state-core
     extends: template-common-test
     folder: ./core-test
+  provider-probes:
+    dependencies:
+    - com.microsoft.playwright:playwright:1.61.0
+    - module: com.ngrok:ngrok-java-native:1.1.1
+      publication:
+        classifier: linux-x86_64
+    - com.ngrok:ngrok-java:1.1.1
+    - dev.zio::zio-json-yaml:1.1.0
+    dependsOn:
+    - telnyx
+    - twilio
+    extends:
+    - template-common
+    - template-scala-3
   scripts:
     dependencies: io.github.nafg.bleep-plugins::bleep-plugin-publish:0.6.0
     extends:

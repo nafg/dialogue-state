@@ -1,0 +1,147 @@
+<!doctype html>
+<title>Probe caller</title>
+<script src="https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.19.1/dist/twilio.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@telnyx/webrtc@2.28.3/lib/bundle.js"></script>
+<script>
+  // `report` is given by Caller.scala, and takes "connected", "step" and its index, "ended" and why, "problem" and
+  // what, or "failed" and why the caller couldn't take its steps
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const problem = detail => report('problem', detail)
+  const failed = detail => report('failed', detail)
+
+  // Resolves when the tone at the start of a recording ends: one steady pitch holding most of the sound's energy.
+  async function beepEnd(analyser, isOver) {
+    const bins = new Float32Array(analyser.frequencyBinCount)
+    let pitch = -1, steadySince = 0
+    while (!isOver()) {
+      analyser.getFloatFrequencyData(bins)
+      const power = bins.map(db => 10 ** (db / 10))
+      const total = power.reduce((a, b) => a + b, 0)
+      const peak = power.indexOf(Math.max(...power))
+      const nearPeak = power.slice(Math.max(0, peak - 3), peak + 4).reduce((a, b) => a + b, 0)
+      const isTone = total > 1e-6 && nearPeak / total > 0.9
+      const now = performance.now()
+      if (isTone && Math.abs(peak - pitch) <= 1) { /* still the same tone */ }
+      else {
+        if (pitch >= 0 && now - steadySince > 250) return true
+        pitch = isTone ? peak : -1
+        steadySince = now
+      }
+      await sleep(15)
+    }
+    return false
+  }
+
+  // Each starts a call, and resolves once it is connected or has failed. `onEnd` is called with why the call ended.
+  const connect = {
+    async twilio({ token }, to, onEnd) {
+      const device = new Twilio.Device(token, { logLevel: 'error' })
+      device.on('error', error => problem(`device error: ${error.code} ${error.message}`))
+      const call = await device.connect({ params: { To: to } })
+      call.on('error', error => problem(`call error: ${error.code} ${error.message}`))
+      await new Promise(resolve => {
+        call.on('accept', resolve)
+        call.on('disconnect', () => { resolve(); onEnd('disconnected') })
+      })
+      return {
+        sound: () => call.getRemoteStream(),
+        press: key => call.sendDigits(key),
+        hangUp: () => call.disconnect(),
+        close: () => device.destroy()
+      }
+    },
+    async telnyx({ token, domain }, to, onEnd) {
+      const client = new TelnyxWebRTC.TelnyxRTC({ login_token: token })
+      const remoteElement = document.body.appendChild(document.createElement('audio'))
+      remoteElement.autoplay = true
+      client.on('telnyx.error', error =>
+        problem(`client error: ${error?.error?.message ?? error?.message ?? JSON.stringify(error)}`))
+      await new Promise((resolve, reject) => {
+        client.on('telnyx.ready', resolve)
+        setTimeout(() => reject(new Error('Telnyx did not log in')), 20000)
+        client.connect()
+      })
+      let call, ended = false
+      await new Promise(resolve => {
+        client.on('telnyx.notification', ({ type, call: updated }) => {
+          if (type !== 'callUpdate') return
+          if (updated.state === 'active') resolve()
+          if (['hangup', 'destroy', 'purge'].includes(updated.state) && !ended) {
+            ended = true
+            resolve()
+            onEnd(`${updated.cause} ${updated.sipCode ?? ''} ${updated.sipReason ?? ''}`.trim())
+          }
+        })
+        call = client.newCall({ destinationNumber: `sip:${to}@${domain}`, audio: true, remoteElement })
+      })
+      return {
+        sound: () => call.remoteStream,
+        press: key => call.dtmf(key),
+        hangUp: () => call.hangup(),
+        close: () => client.disconnect()
+      }
+    }
+  }
+
+  /** Makes one call, and resolves when it is over, or fails if it isn't over a minute after `maxSeconds`, such as when
+   * the SDK never connects. Each of `steps` is one of
+   *   {waitFor: "beep"}, {wait: milliseconds}, {say: <an audio file, in base64>}, {press: "#"}, {hangUp: true}
+   */
+  function makeCall(options) {
+    const deadline = sleep((options.maxSeconds + 60) * 1000).then(() => { throw new Error('the call never ended') })
+    return Promise.race([callWith(options), deadline])
+  }
+
+  async function callWith({ provider, access, to, steps, maxSeconds }) {
+    const audio = new AudioContext()
+    await audio.resume()
+    const microphone = audio.createMediaStreamDestination()
+    // Some sound source has to stay connected, or the browser sends nothing at all
+    const silence = audio.createConstantSource()
+    silence.offset.value = 0
+    silence.connect(microphone)
+    silence.start()
+
+    const clips = {}
+    for (const { say } of steps)
+      if (say) clips[say] = await audio.decodeAudioData(Uint8Array.from(atob(say), c => c.charCodeAt(0)).buffer)
+
+    navigator.mediaDevices.getUserMedia = async () => microphone.stream.clone()
+
+    let over = false, end
+    const ended = new Promise(resolve => end = resolve)
+    const call = await connect[provider](access, to, detail => {
+      over = true
+      report('ended', detail)
+      end()
+    })
+    if (!over) report('connected')
+
+    while (!over && !call.sound()) await sleep(50)
+    const analyser = audio.createAnalyser()
+    analyser.fftSize = 2048
+    analyser.smoothingTimeConstant = 0
+    if (!over) audio.createMediaStreamSource(call.sound()).connect(analyser)
+
+    const timer = setTimeout(() => { failed(`hung up after ${maxSeconds}s`); call.hangUp() }, maxSeconds * 1000)
+    for (const [index, step] of steps.entries()) {
+      if (over) { problem(`the call ended before step ${index}`); break }
+      report('step', String(index))
+      if (step.waitFor === 'beep') { if (!await beepEnd(analyser, () => over)) failed('never heard a beep') }
+      else if (step.wait) await sleep(step.wait)
+      else if (step.say) {
+        const source = audio.createBufferSource()
+        source.buffer = clips[step.say]
+        source.connect(microphone)
+        source.start()
+        await new Promise(resolve => source.onended = resolve)
+      }
+      else if (step.press) call.press(step.press)
+      else if (step.hangUp) call.hangUp()
+    }
+    await ended
+    clearTimeout(timer)
+    call.close()
+    await audio.close()
+  }
+</script>
