@@ -71,5 +71,5 @@ object Scenario {
   val sentence: CallerStep.Say =
     CallerStep.Say("The weather is very nice today, so I am going for a walk in the park.", "weather.ogg")
 
-  val all: List[Scenario] = RecordingEnded.all ++ Transcription.all
+  val all: List[Scenario] = RecordingEnded.all ++ Transcription.all ++ MissingFile.all
 }
