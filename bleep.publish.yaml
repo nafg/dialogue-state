@@ -1,8 +1,8 @@
 groupId: io.github.nafg.dialogue-state
 projects:
   - dialogue-state-core
-  - telnyx
-  - twilio
+  - dialogue-state-telnyx
+  - dialogue-state-twilio
 sonatype:
   profileName: io.github.nafg
   bundleName: dialogue-state
