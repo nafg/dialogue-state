@@ -74,10 +74,7 @@ object TranscriptionExampleTest extends ZIOSpecDefault {
         _      <- tester.expect("Welcome to the transcription demo")
         _      <- tester.sendDigits("1")
         _      <- tester.expect("Please speak your message after the tone")
-        _      <- tester.sendTranscribedRecording(
-                    url"https://example.com/recordings/123",
-                    Some("This is a test of the transcription feature")
-                  )
+        _      <- tester.sendTranscribedRecording(Some("This is a test of the transcription feature"))
         _      <- tester.expect(
                     "Thank you for your message",
                     "Your message was transcribed as",
@@ -94,7 +91,7 @@ object TranscriptionExampleTest extends ZIOSpecDefault {
         _      <- tester.expect("Welcome to the transcription demo")
         _      <- tester.sendDigits("2")
         _      <- tester.expect("Please speak your message after the tone")
-        _      <- tester.sendRecording(url"https://example.com/recordings/456")
+        _      <- tester.sendRecording()
         _      <- tester.expect(
                     "Thank you for your message",
                     "Transcription was not enabled for this recording",
@@ -104,5 +101,5 @@ object TranscriptionExampleTest extends ZIOSpecDefault {
         _      <- tester.expect("Thank you for using our transcription demo")
       } yield assertCompletes
     }
-  ) @@ TestAspect.diagnose(10.seconds)
+  ).provide(TestClient.layer) @@ TestAspect.diagnose(10.seconds)
 }

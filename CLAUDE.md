@@ -21,7 +21,9 @@ This project uses **Bleep** (not sbt). All commands use `bleep` instead of `sbt`
 ### Project Names
 
 - `dialogue-state-core` / `dialogue-state-core-test` - Core library and tests
+- `dialogue-state-testkit` - `CallTreeTester`, for testing call trees
 - `dialogue-state-twilio` / `dialogue-state-twilio-test` - Twilio-specific implementation
+- `dialogue-state-twilio-testkit` - Made-up URLs of Twilio recordings, for testing call trees
 - `dialogue-state-twilio-base` - Shared Twilio/Telnyx base classes
 - `dialogue-state-telnyx` / `dialogue-state-telnyx-test` - Telnyx-specific implementation
 
@@ -97,8 +99,8 @@ Key methods:
 - `CallTreeTester(callTree)` - Create tester instance
 - `tester.expect(text)` - Assert expected speech output
 - `tester.sendDigits(digits)` - Simulate DTMF input
-- `tester.sendRecording(url, terminator)` - Simulate recording completion
-- `tester.sendTranscribedRecording(url, text, terminator)` - Simulate transcribed recording
+- `tester.sendRecording(audio, terminator)` - Simulate recording completion
+- `tester.sendTranscribedRecording(text, audio, terminator)` - Simulate transcribed recording
 - `tester.sendPayment(result)` - Simulate payment result
 - `tester.expectEnded` - Assert call flow completion
 

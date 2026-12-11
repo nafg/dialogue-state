@@ -337,7 +337,7 @@ object ComplexIvrExampleTest extends ZIOSpecDefault {
           _       <- tester.expect("Customer Service Menu")
           _       <- tester.sendDigits("3")
           _       <- tester.expect("Please leave your message")
-          _       <- tester.sendRecording(url"https://example.com/recordings/message/123")
+          _       <- tester.sendRecording()
           _       <- tester.expect("Thank you for your message", "A customer service representative will contact you")
           _       <- tester.sendDigits("0")
           _       <- tester.expect("Thank you for using SecureBank telephone banking")
@@ -358,5 +358,5 @@ object ComplexIvrExampleTest extends ZIOSpecDefault {
           _       <- tester.expect("Main Menu")
         } yield assertCompletes
       }
-    ).provide(ComplexIvrExampleService.layer)
+    ).provide(ComplexIvrExampleService.layer, TestClient.layer)
 }

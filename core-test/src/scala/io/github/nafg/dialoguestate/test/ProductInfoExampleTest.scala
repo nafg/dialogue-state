@@ -310,7 +310,7 @@ object ProductInfoExampleTest extends ZIOSpecDefault {
         _      <- tester.expect("Support Menu")
         _      <- tester.sendDigits("3")
         _      <- tester.expect("We're sorry you're experiencing an issue", "Please describe the problem")
-        _      <- tester.sendRecording(url"https://example.com/recordings/problem/123")
+        _      <- tester.sendRecording()
         _      <- tester.expect("Thank you for reporting the issue", "Press 1 to return to the main menu")
         _      <- tester.sendDigits("1")
         _      <- tester.expect("Welcome to our customer service system")
@@ -332,5 +332,5 @@ object ProductInfoExampleTest extends ZIOSpecDefault {
         _      <- tester.expect("Thank you for calling")
       } yield assertCompletes
     }
-  )
+  ).provide(TestClient.layer)
 }
