@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate
 
 import zio.http.*
-import zio.{IO, Ref, Task, UIO, ZIO, ZLayer, durationInt}
+import zio.{Cause, IO, Ref, Task, UIO, ZIO, ZLayer, durationInt}
 
 /** @param serveCallsPage
   *   Whether to serve `calls`, a page for debugging. Anyone can open it, so only turn it on in development.
@@ -110,12 +110,37 @@ abstract class CallStateServer(
   def routes: UIO[Routes[Any, Throwable]] =
     makeCallsStates.map { callsStates =>
       verifiedEndpoints(callsStates) @@ requestVerificationMiddlewareService.middleware ++
-        (if (serveCallsPage) callsEndpoint(callsStates) else Routes.empty)
+        (if (serveCallsPage) callsEndpoint(callsStates) else Routes.empty) ++
+        healthEndpoint
     }
 
   /** The endpoints the provider requests, which are served behind the request-verification middleware */
   protected def verifiedEndpoints(callsStates: CallsStates): Routes[Any, Throwable] =
     callEndpoint(callsStates)
+
+  /** `GET <root>/health`, with the same parameters as the call webhook, runs the main call tree for that call and
+    * responds as the webhook would, or with 503 if the tree fails. It stores no call state, so every request runs the
+    * main call tree afresh.
+    */
+  private def healthEndpoint: Routes[Any, Nothing] =
+    Routes(RoutePattern.GET / (rootPath / "health").encode -> handler { (request: Request) =>
+      callInfo(request).foldZIO(
+        failure = t => ZIO.succeed(Response.badRequest(t.getMessage)),
+        success = { callInfo =>
+          mainCallTree
+            .flatMap(interpretTree)
+            .map(_.response(callInfo))
+            .catchAll {
+              case Left(message)    => ZIO.succeed(Response.text(message).status(Status.ServiceUnavailable))
+              case Right(throwable) =>
+                ZIO
+                  .logErrorCause("Health check failed", Cause.fail(throwable))
+                  .as(Response.text("Health check failed").status(Status.ServiceUnavailable))
+            }
+            .provide(ZLayer.succeed(callInfo))
+        }
+      )
+    })
 
   /** Interprets the call's current state, or the main call tree if the call has none, with the params of a request for
     * the call, and stores the call's next state
