@@ -180,7 +180,7 @@ By default, `CallTree.Record.Transcribed` uses `Transcriber.StatusRoutes.BuiltIn
 
 ```scala
 import io.github.nafg.dialoguestate.test.CallTreeTester
-import zio.http.url
+import zio.http.TestClient
 import zio.test.*
 
 object SupportLineSpec extends ZIOSpecDefault {
@@ -203,12 +203,12 @@ object SupportLineSpec extends ZIOSpecDefault {
         tester <- CallTreeTester(SupportLine.mainMenu, from = "+15550001111")
         _      <- tester.choose("leave a message")
         _      <- tester.expect("Please leave a message after the beep")
-        _      <- tester.sendRecording(url"https://example.com/recordings/123")
+        _      <- tester.sendRecording()
         _      <- tester.expect("We received your message")
         _      <- tester.expectEnded
       } yield assertCompletes
     }
-  )
+  ).provide(TestClient.layer)
 }
 ```
 
@@ -217,9 +217,12 @@ Key `CallTreeTester` methods:
 - `expect(texts*)` / `nextSayWith(text)` — assert spoken text in order (substring match).
 - `sendDigits(digits)` / `expectAndSend(texts*)(digits)` — send DTMF input.
 - `choose(option)` — find a `Menu` option matching `option` and send its assigned digit.
-- `sendRecording(url, terminator)` / `sendTranscribedRecording(url, text, terminator)` — complete a `Record` or `Record.Transcribed`.
+- `sendRecording(audio, terminator)` — complete a `Record`. `audio` is empty unless given.
+- `sendTranscribedRecording(text, audio, terminator)` — complete a `Record.Transcribed`: `Some("...")` is what the caller said, `Some("")` is silence, and `None` is speech that couldn't be transcribed. `audio` is empty unless given.
 - `sendPayment(result)` — complete a `Pay`.
 - `expectEnded` — assert the call reached the end with no pending continuation.
+
+Sending a recording needs zio-http-testkit's `TestClient.layer`. A call tree that downloads its recordings can download them with the `Client` from that layer ([example](core-test/src/scala/io/github/nafg/dialoguestate/test/VoicemailExampleTest.scala)). If it downloads them with `TwilioRecordingsClient`, also pass `recordingUrls = TestTwilioRecordingUrls`, from `dialogue-state-twilio-testkit`, to `CallTreeTester`.
 
 See [`core-test`](core-test/src/scala/io/github/nafg/dialoguestate/test) for more examples covering `Menu.Options`, `Record.Transcribed`, `Pay`, `Suspend`, and error handling.
 

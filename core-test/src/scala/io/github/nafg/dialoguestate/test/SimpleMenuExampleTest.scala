@@ -75,9 +75,9 @@ object SimpleMenuExampleTest extends ZIOSpecDefault {
         _      <- tester.expect("Welcome to the test menu")
         _      <- tester.sendDigits("3")
         _      <- tester.expect("Please record your message")
-        _      <- tester.sendRecording(url"https://example.com/recordings/123")
+        _      <- tester.sendRecording()
         _      <- tester.expect("Thank you for your message", "A representative will listen to your message")
       } yield assertCompletes
     }
-  )
+  ).provide(TestClient.layer)
 }

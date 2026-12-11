@@ -8,7 +8,7 @@ import scala.io.AnsiColor
 import io.github.nafg.dialoguestate.*
 
 import zio.*
-import zio.http.URL
+import zio.http.*
 import zio.prelude.ForEachOps
 
 /** A framework for testing CallTree programs by simulating a caller's interaction.
@@ -153,16 +153,29 @@ object CallTreeTester {
 
   private val idCounter = new AtomicInteger(1)
 
-  /** Creates a new tester for the given CallTree */
-  def apply(callTree: CallTree, from: String = "+15551234567", to: String = "+15559876543"): UIO[CallTreeTester] =
+  /** Creates a new tester for the given CallTree
+    *
+    * @param recordingUrls
+    *   Makes up the URLs that the CallTree is given for recordings
+    */
+  def apply(
+    callTree: CallTree,
+    from: String = "+15551234567",
+    to: String = "+15559876543",
+    recordingUrls: TestBlobUrls = id => NonEmptyChunk(url"https://example.com" / id)
+  ): UIO[CallTreeTester] =
     for {
       stateRef <- Ref.make(State(CallState.Ready(callTree), Nil))
       callInfo  = CallInfo(callId = s"test-call-info-${idCounter.getAndIncrement}", from = from, to = to)
-    } yield new CallTreeTester(stateRef, callInfo)
+    } yield new CallTreeTester(stateRef, callInfo, recordingUrls)
 }
 
 /** Represents a tester for a CallTree program */
-class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State], callInfo: CallInfo) {
+class CallTreeTester private[CallTreeTester] (
+  stateRef: Ref[CallTreeTester.State],
+  callInfo: CallInfo,
+  recordingUrls: TestBlobUrls
+) {
   def callId = callInfo.callId
 
   /** Get the current state of the call */
@@ -192,9 +205,9 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
       }
 
   /** Generic send method that handles different awaiting states */
-  private def sendToAwaitingState(expectedStateDescription: String)(
-    extractHandler: PartialFunction[CallTreeTester.CallState, Task[CallTreeTester.CallState]]
-  ): Task[CallTreeTester.CallState] =
+  private def sendToAwaitingState[R](expectedStateDescription: String)(
+    extractHandler: PartialFunction[CallTreeTester.CallState, RIO[R, CallTreeTester.CallState]]
+  ): RIO[R, CallTreeTester.CallState] =
     currentState.flatMap {
       extractHandler.orElse {
         case CallTreeTester.CallState.Ready(_) =>
@@ -215,33 +228,38 @@ class CallTreeTester private[CallTreeTester] (stateRef: Ref[CallTreeTester.State
       ZIO.logInfo(s" 🔢 Sent digits: ${CallTreeTester.highlight(digits)}")
   }
 
-  /** Expects that the call is waiting for a recording and provides the specified recording result
-    */
+  /** Expects that the call is waiting for a recording and completes it */
   def sendRecording(
-    recordingURL: URL,
+    audio: Chunk[Byte] = Chunk.empty,
     terminator: Option[RecordingResult.Terminator] = None
-  ): Task[CallTreeTester.CallState] = ZIO.logAnnotate("callId", callId) {
+  ): RIO[TestClient, CallTreeTester.CallState] = ZIO.logAnnotate("callId", callId) {
     sendToAwaitingState("AwaitingRecording state") { case CallTreeTester.CallState.AwaitingRecording(record) =>
-      CallTreeTester
-        .evalCallback(callInfo, record)(_.handle(recordingURL, terminator))
+      recordingUrls
+        .create(audio)
+        .flatMap(url => CallTreeTester.evalCallback(callInfo, record)(_.handle(url, terminator)))
         .tap(update)
     } <*
-      ZIO.logInfo(s" 🎤 Sent recording: ${CallTreeTester.highlight(recordingURL.encode)}")
+      ZIO.logInfo(s" 🎤 Sent recording: ${CallTreeTester.highlight(s"${audio.length} bytes")}")
   }
 
-  /** Expects that the call is waiting for a transcribed recording and provides the specified recording result */
+  /** Expects that the call is waiting for a transcribed recording and completes it
+    *
+    * @param transcriptionText
+    *   What the caller said, empty if they said nothing, or `None` if it couldn't be transcribed
+    */
   def sendTranscribedRecording(
-    recordingURL: URL,
     transcriptionText: Option[String],
+    audio: Chunk[Byte] = Chunk.empty,
     terminator: Option[RecordingResult.Terminator] = None
-  ): Task[CallTreeTester.CallState] = ZIO.logAnnotate("callId", callId) {
+  ): RIO[TestClient, CallTreeTester.CallState] = ZIO.logAnnotate("callId", callId) {
     sendToAwaitingState("AwaitingTranscribedRecording state") {
       case CallTreeTester.CallState.AwaitingTranscribedRecording(record) =>
-        CallTreeTester
-          .evalCallback(callInfo, record)(_.handle(recordingURL, transcriptionText, terminator))
+        recordingUrls
+          .create(audio)
+          .flatMap(url => CallTreeTester.evalCallback(callInfo, record)(_.handle(url, transcriptionText, terminator)))
           .tap(update)
     } <*
-      ZIO.logInfo(s" 🎤 Sent transcribed recording: ${CallTreeTester.highlight(recordingURL.encode)}")
+      ZIO.logInfo(s" 🎤 Sent transcribed recording: ${CallTreeTester.highlight(transcriptionText.toString)}")
   }
 
   /** Expects that the call is waiting for payment and provides the specified payment result

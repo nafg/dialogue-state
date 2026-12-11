@@ -44,7 +44,7 @@ object CallTreeTesterErrorHandlingTest extends ZIOSpecDefault {
       test("should fail the test when record callback crashes with Right error") {
         for {
           tester <- CallTreeTester(crashingRecordTree)
-          exit   <- tester.sendRecording(url"https://example.com/recording.wav").exit
+          exit   <- tester.sendRecording().exit
         } yield assert(exit)(Assertion.failsWithA[crashingRecordTree.RecordError])
       },
       test("should fail the test when payment callback crashes with Right error") {
@@ -62,5 +62,5 @@ object CallTreeTesterErrorHandlingTest extends ZIOSpecDefault {
           _      <- tester.expect("This is a user-friendly error message")
         } yield assertCompletes
       }
-    )
+    ).provide(TestClient.layer)
 }

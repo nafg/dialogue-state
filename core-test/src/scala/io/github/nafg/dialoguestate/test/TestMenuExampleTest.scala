@@ -114,7 +114,7 @@ object TestMenuExampleTest extends ZIOSpecDefault {
         tester <- CallTreeTester(menuTree)
         _      <- tester.sendDigits("3")
         _      <- tester.expect("Please record your message")
-        _      <- tester.sendRecording(url"https://example.com/recordings/123")
+        _      <- tester.sendRecording()
         _      <- tester.expect("Thank you for your message")
       } yield assertCompletes
     },
@@ -138,5 +138,5 @@ object TestMenuExampleTest extends ZIOSpecDefault {
         _      <- tester.expect("Thank you for rating us 5 out of 5", "Your feedback is important to us")
       } yield assertCompletes
     }
-  )
+  ).provide(TestClient.layer)
 }
