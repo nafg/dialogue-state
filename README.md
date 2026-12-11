@@ -176,7 +176,7 @@ By default, `CallTree.Record.Transcribed` uses `Transcriber.StatusRoutes.BuiltIn
 
 ## Testing call flows with `CallTreeTester`
 
-`CallTreeTester` lives in `dialogue-state-core` (`io.github.nafg.dialoguestate.test.CallTreeTester`). It runs a `CallTree` directly in ZIO Test without starting a server:
+`CallTreeTester` lives in `dialogue-state-testkit` (`io.github.nafg.dialoguestate.test.CallTreeTester`). It runs a `CallTree` directly in ZIO Test without starting a server:
 
 ```scala
 import io.github.nafg.dialoguestate.test.CallTreeTester

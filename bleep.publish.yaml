@@ -2,6 +2,7 @@ groupId: io.github.nafg.dialogue-state
 projects:
   - dialogue-state-core
   - dialogue-state-telnyx
+  - dialogue-state-testkit
   - dialogue-state-twilio
 sonatype:
   profileName: io.github.nafg

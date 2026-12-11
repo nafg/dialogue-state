@@ -21,6 +21,7 @@ This project uses **Bleep** (not sbt). All commands use `bleep` instead of `sbt`
 ### Project Names
 
 - `dialogue-state-core` / `dialogue-state-core-test` - Core library and tests
+- `dialogue-state-testkit` - `CallTreeTester`, for testing call trees
 - `dialogue-state-twilio` / `dialogue-state-twilio-test` - Twilio-specific implementation
 - `dialogue-state-twilio-base` - Shared Twilio/Telnyx base classes
 - `dialogue-state-telnyx` / `dialogue-state-telnyx-test` - Telnyx-specific implementation
