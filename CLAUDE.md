@@ -21,15 +21,15 @@ This project uses **Bleep** (not sbt). All commands use `bleep` instead of `sbt`
 ### Project Names
 
 - `dialogue-state-core` / `dialogue-state-core-test` - Core library and tests
-- `twilio` / `twilio-test` - Twilio-specific implementation
-- `twilio-base` - Shared Twilio/Telnyx base classes
-- `telnyx` / `telnyx-test` - Telnyx-specific implementation
+- `dialogue-state-twilio` / `dialogue-state-twilio-test` - Twilio-specific implementation
+- `dialogue-state-twilio-base` - Shared Twilio/Telnyx base classes
+- `dialogue-state-telnyx` / `dialogue-state-telnyx-test` - Telnyx-specific implementation
 
 ### Cross-Compilation
 
 Projects are cross-compiled for Scala 2.13.16 and 3.9.0. Specify a version with `@scala2` or `@scala3` suffix:
 
-- `bleep test twilio-test@scala3`
+- `bleep test dialogue-state-twilio-test@scala3`
 - `bleep compile dialogue-state-core@scala2`
 
 ## Architecture
@@ -65,7 +65,7 @@ Key CallTree classes:
 
 ### Provider Architecture
 
-**Base Layer** (`twilio-base`):
+**Base Layer** (`dialogue-state-twilio-base`):
 
 - `TwilioBaseCallStateServer` - Common webhook handling and XML generation
 - `Node` - Provider-agnostic representation of voice operations
