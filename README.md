@@ -154,7 +154,7 @@ Every interpolated value requires a `ToSay` instance, so arbitrary case classes 
 
 ## Twilio and Telnyx servers
 
-Both `TwilioCallStateServer` (`twilio` module) and `TelnyxCallStateServer` (`telnyx` module) extend `TwilioBaseCallStateServer` and expose ZIO HTTP `routes`, `app`, and `serve`:
+Both `TwilioCallStateServer` (`dialogue-state-twilio` module) and `TelnyxCallStateServer` (`dialogue-state-telnyx` module) extend `TwilioBaseCallStateServer` and expose ZIO HTTP `routes`, `app`, and `serve`:
 
 - Webhook endpoint: `<rootPath>/call` (plus internal recording/transcription callback routes under `<rootPath>`).
 - Optional debug page: pass `serveCallsPage = true` (development only) to inspect active call states at `GET <rootPath>/calls`.
@@ -233,20 +233,28 @@ Published to Maven Central for Scala 2.13 and Scala 3 (JVM 17+, built on ZIO 2 a
 **sbt:**
 
 ```scala
-// Core CallTree, Menu, ToSay, CallStateServer, and CallTreeTester
-libraryDependencies += "io.github.nafg.dialogue-state" %% "dialogue-state-core" % "0.25.0"
+// Core CallTree, Menu, ToSay, and CallStateServer
+libraryDependencies += "io.github.nafg.dialogue-state" %% "dialogue-state-core" % "0.26.0"
 
 // Pick the provider(s) you need (each brings in dialogue-state-core):
-libraryDependencies += "io.github.nafg.dialogue-state" %% "twilio" % "0.25.0"
-libraryDependencies += "io.github.nafg.dialogue-state" %% "telnyx" % "0.25.0"
+libraryDependencies += "io.github.nafg.dialogue-state" %% "dialogue-state-twilio" % "0.26.0"
+libraryDependencies += "io.github.nafg.dialogue-state" %% "dialogue-state-telnyx" % "0.26.0"
+
+// CallTreeTester, for your tests:
+libraryDependencies += "io.github.nafg.dialogue-state" %% "dialogue-state-testkit" % "0.26.0" % Test
+
+// For tests of call trees that download recordings with TwilioRecordingsClient (brings in dialogue-state-testkit):
+libraryDependencies += "io.github.nafg.dialogue-state" %% "dialogue-state-twilio-testkit" % "0.26.0" % Test
 ```
 
 **Bleep / Mill / Scala CLI:**
 
 ```yaml
-- io.github.nafg.dialogue-state::dialogue-state-core:0.25.0
-- io.github.nafg.dialogue-state::twilio:0.25.0
-- io.github.nafg.dialogue-state::telnyx:0.25.0
+- io.github.nafg.dialogue-state::dialogue-state-core:0.26.0
+- io.github.nafg.dialogue-state::dialogue-state-twilio:0.26.0
+- io.github.nafg.dialogue-state::dialogue-state-telnyx:0.26.0
+- io.github.nafg.dialogue-state::dialogue-state-testkit:0.26.0 # for tests
+- io.github.nafg.dialogue-state::dialogue-state-twilio-testkit:0.26.0 # for tests of call trees that download recordings with TwilioRecordingsClient
 ```
 
 ## Building from source
