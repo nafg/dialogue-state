@@ -151,3 +151,16 @@ The app asks for a recording that # ends, and answers its status callback with 5
 | Recording status callbacks in the 60 seconds from the first | 1 (3 of 3) | 1 (3 of 3) |
 | Last run | 2026-12-09, 3 calls | 2026-12-09, 3 calls |
 | Account settings | none, so Twilio's defaults | not checked |
+
+## A file to play from the app's own server
+
+The app plays a file that it serves itself, and says something. The caller waits 8 seconds and hangs up.
+
+|  | Twilio | Telnyx |
+| --- | --- | --- |
+| Requests for the file | 1 (1 of 1) | not run |
+| X-Twilio-Signature on the requests for the file | yes (1 of 1) | not run |
+| X-Twilio-Signature on the other requests | yes (1 of 1) | not run |
+| Headers of the requests for the file | accept, accept-encoding, cache-control, content-length, host, i-twilio-idempotency-token, referer, user-agent, x-egress-region, x-forwarded-for, x-forwarded-host, x-forwarded-proto, x-home-region, x-twilio-requestid, x-twilio-signature (1 of 1) | not run |
+| Last run | 2026-12-13, 1 call | not run |
+| Account settings | none, so Twilio's defaults | not run |
