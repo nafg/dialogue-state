@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate.probes
 
 import io.github.nafg.dialoguestate.probes.Scenario.seconds
-import io.github.nafg.dialoguestate.{CallTree, RecordingResult}
+import io.github.nafg.dialoguestate.{CallInfo, CallTree, RecordingResult}
 
 import zio.http.URL
 import zio.{Duration, ZIO, durationInt}
@@ -10,7 +10,7 @@ import zio.{Duration, ZIO, durationInt}
 sealed trait RecordingEnded extends Scenario {
   def record: CallTree.Record = RecordingEnded.Record(limit = None)
   override def appDescription = "The app asks for a recording, without a transcription, that # ends."
-  override def callTree       = CallTree.Say("Please answer") &: record
+  override def callTree(address: URL, call: CallInfo) = CallTree.Say("Please answer") &: record
 }
 
 object RecordingEnded {
