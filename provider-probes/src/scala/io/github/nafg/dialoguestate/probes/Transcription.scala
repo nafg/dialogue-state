@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate.probes
 
 import io.github.nafg.dialoguestate.probes.Scenario.{seconds, sentence}
-import io.github.nafg.dialoguestate.{CallTree, RecordingResult}
+import io.github.nafg.dialoguestate.{CallInfo, CallTree, RecordingResult}
 
 import zio.ZIO
 import zio.http.URL
@@ -9,7 +9,7 @@ import zio.http.URL
 /** What the provider's own transcription of a recording says, and when */
 sealed trait Transcription extends Scenario {
   override def appDescription = "The app asks for a recording, transcribed by the provider, that # ends."
-  override def callTree       = CallTree.Say("Please answer") &: Transcription.record
+  override def callTree(address: URL, call: CallInfo) = CallTree.Say("Please answer") &: Transcription.record
 
   // Twilio's has taken up to 119 seconds
   override def watchSeconds = 130

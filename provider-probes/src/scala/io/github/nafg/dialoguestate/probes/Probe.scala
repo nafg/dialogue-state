@@ -47,7 +47,7 @@ object Probe extends ZIOAppDefault {
         ZIO.scoped(for {
           at        <- Clock.instant
           params    <- request.allParams.option.map(_.fold(Map.empty)(_.map.view.mapValues(_.head).toMap))
-          made       = ProviderRequest(at, request.path.encode, params)
+          made       = ProviderRequest(at, request.path.encode, params, request.headers)
           callLabel <- recorded.modify { case Recorded(labels, requests) =>
                          val sid   = params.getOrElse("CallSid", "")
                          val found = labels.getOrElse(sid, label(params.getOrElse("To", "")))
@@ -72,61 +72,65 @@ object Probe extends ZIOAppDefault {
     */
   private def observe(provider: Provider, scenarios: List[Scenario], times: Int) = {
     val byLabel = (for (scenario <- scenarios; i <- 1 to times) yield s"${scenario.name}.$i" -> scenario).toMap
-    val server  = provider.server(ZIO.serviceWithZIO[CallInfo] { info =>
-      ZIO
-        .fromOption(scenarioOf(byLabel, label(info.to)))
-        .mapBoth(_ => Right(RuntimeException(s"No call ${info.to}")), _.callTree)
-    })
     (for {
-      recorded <- Ref.make(Recorded(Map.empty, Vector.empty))
-      routes   <- server.routes
-      extra     = Routes(Method.GET / "caller" -> Handler.fromFile(Path.of("provider-probes", "caller.html").toFile))
-      port     <- Server.install[Any]((recording(routes, recorded, byLabel) ++ extra).sandbox)
-      result   <- ZIO.scoped(
-                    for {
-                      address  <- ZIO.serviceWithZIO[Tunnel](_.open(port))
-                      _        <- ZIO.addFinalizer(recorded.get.flatMap { recorded =>
-                                    val ids = recorded.requests.flatMap(_._2.param("RecordingSid")).distinct
-                                    ZIO.foreachDiscard(ids)(id =>
-                                      Provider.cleanUp(s"recording $id")(
-                                        // Telnyx limits how fast its API may be called
-                                        provider.removeRecording(id).retry(Schedule.exponential(1.second) && Schedule.recurs(5))
-                                      )
-                                    )
-                                  })
-                      access   <- provider.app(s"$address/call")
-                      settings <- provider.accountSettings
-                      callers  <-
-                        ZIO.foreach(byLabel.toList.sortBy(_._1)) { (label, scenario) =>
-                          Ref.make(0).flatMap { attempts =>
-                            // Each attempt is to a different label, so that a failed one's requests are kept apart
-                            attempts
-                              .updateAndGet(_ + 1)
-                              .flatMap { attempt =>
-                                val to = s"$label~$attempt"
-                                ZIO
-                                  .serviceWithZIO[Caller](
-                                    _.call(provider.kind, access, to, scenario.caller, s"http://localhost:$port/caller")
-                                  )
-                                  .map((to, scenario, _))
-                              }
-                              .tapError(error => Console.printLineError(error.getMessage))
-                              // Telnyx sometimes refuses calls to an app it has just created
-                              .retry(Schedule.recurs(2) && Schedule.spaced(10.seconds))
-                          }
-                        }
-                      _        <- ZIO.sleep(scenarios.map(_.watchSeconds).max.seconds)
-                      recorded <- recorded.get
-                    } yield (
-                      callers.map { (to, scenario, steps) =>
-                        scenario -> ObservedCall(
-                          recorded.requests.collect { case (`to`, request) => request }.sortBy(_.at),
-                          steps
-                        )
-                      },
-                      settings
-                    )
-                  )
+      publicUrl <- Promise.make[Nothing, URL]
+      server     = provider.server(ZIO.serviceWithZIO[CallInfo] { info =>
+                     ZIO
+                       .fromOption(scenarioOf(byLabel, label(info.to)))
+                       .orElseFail(Right(RuntimeException(s"No call ${info.to}")))
+                       .zipWith(publicUrl.await)(_.callTree(_, info))
+                   })
+      recorded  <- Ref.make(Recorded(Map.empty, Vector.empty))
+      routes    <- server.routes
+      extra      = Routes(Method.GET / "caller" -> Handler.fromFile(Path.of("provider-probes", "caller.html").toFile))
+      provided   = scenarios.map(_.routes).foldLeft(routes)(_ ++ _)
+      port      <- Server.install[Any]((recording(provided, recorded, byLabel) ++ extra).sandbox)
+      result    <- ZIO.scoped(
+                     for {
+                       address  <- ZIO.serviceWithZIO[Tunnel](_.open(port))
+                       _        <- ZIO.fromEither(URL.decode(address)).flatMap(publicUrl.succeed)
+                       _        <- ZIO.addFinalizer(recorded.get.flatMap { recorded =>
+                                     val ids = recorded.requests.flatMap(_._2.param("RecordingSid")).distinct
+                                     ZIO.foreachDiscard(ids)(id =>
+                                       Provider.cleanUp(s"recording $id")(
+                                         // Telnyx limits how fast its API may be called
+                                         provider.removeRecording(id).retry(Schedule.exponential(1.second) && Schedule.recurs(5))
+                                       )
+                                     )
+                                   })
+                       access   <- provider.app(s"$address/call")
+                       settings <- provider.accountSettings
+                       callers  <-
+                         ZIO.foreach(byLabel.toList.sortBy(_._1)) { (label, scenario) =>
+                           Ref.make(0).flatMap { attempts =>
+                             // Each attempt is to a different label, so that a failed one's requests are kept apart
+                             attempts
+                               .updateAndGet(_ + 1)
+                               .flatMap { attempt =>
+                                 val to = s"$label~$attempt"
+                                 ZIO
+                                   .serviceWithZIO[Caller](
+                                     _.call(provider.kind, access, to, scenario.caller, s"http://localhost:$port/caller")
+                                   )
+                                   .map((to, scenario, _))
+                               }
+                               .tapError(error => Console.printLineError(error.getMessage))
+                               // Telnyx sometimes refuses calls to an app it has just created
+                               .retry(Schedule.recurs(2) && Schedule.spaced(10.seconds))
+                           }
+                         }
+                       _        <- ZIO.sleep(scenarios.map(_.watchSeconds).max.seconds)
+                       recorded <- recorded.get
+                     } yield (
+                       callers.map { (to, scenario, steps) =>
+                         scenario -> ObservedCall(
+                           recorded.requests.collect { case (`to`, request) => request }.sortBy(_.at),
+                           steps
+                         )
+                       },
+                       settings
+                     )
+                   )
     } yield result).provideSome[Tunnel & Caller](Server.defaultWithPort(0), Client.default)
   }
 

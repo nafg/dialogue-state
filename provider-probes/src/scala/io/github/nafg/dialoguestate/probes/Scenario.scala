@@ -2,7 +2,9 @@ package io.github.nafg.dialoguestate.probes
 
 import java.time.{Duration, Instant}
 
-import io.github.nafg.dialoguestate.CallTree
+import io.github.nafg.dialoguestate.{CallInfo, CallTree}
+
+import zio.http.{Headers, Routes, URL}
 
 /** One thing the caller does. Waiting for something the caller hears, rather than for some time, makes a step happen at
   * the same point in the call every time.
@@ -21,7 +23,7 @@ enum CallerStep(val description: String) {
 }
 
 /** A request that the provider made to the app */
-final case class ProviderRequest(at: Instant, path: String, params: Map[String, String]) {
+final case class ProviderRequest(at: Instant, path: String, params: Map[String, String], headers: Headers) {
   def param(name: String): Option[String] = params.get(name)
 }
 
@@ -46,7 +48,17 @@ trait Scenario {
 
   /** What the app does, for the report. What the caller does is described from `caller`. */
   def appDescription: String
-  def callTree: CallTree
+
+  /** @param address
+    *   the public address of the probe's server, which also serves `routes`
+    */
+  def callTree(address: URL, call: CallInfo): CallTree
+
+  /** Routes the app serves besides the call's, for the call tree to send the provider to. A request to one is recorded
+    * as the call's if it has the call's `CallSid`.
+    */
+  def routes: Routes[Any, Nothing] = Routes.empty
+
   def caller: List[CallerStep]
 
   /** How long to go on watching for requests after the last call, for callbacks that come late */
@@ -71,5 +83,5 @@ object Scenario {
   val sentence: CallerStep.Say =
     CallerStep.Say("The weather is very nice today, so I am going for a walk in the park.", "weather.ogg")
 
-  val all: List[Scenario] = RecordingEnded.all ++ Transcription.all ++ MissingFile.all ++ Retries.all
+  val all: List[Scenario] = RecordingEnded.all ++ Transcription.all ++ MissingFile.all ++ Retries.all :+ PlayRequest
 }

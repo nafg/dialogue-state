@@ -134,3 +134,17 @@ retries-after-server-error:
   facts:
     Recording status callbacks in the 60 seconds from the first:
       '1': 3
+play-request-signature:
+  last run: '2026-12-13'
+  account settings: none, so Twilio's defaults
+  calls: 1
+  facts:
+    Requests for the file:
+      '1': 1
+    X-Twilio-Signature on the requests for the file:
+      'yes': 1
+    X-Twilio-Signature on the other requests:
+      'yes': 1
+    Headers of the requests for the file:
+      ? accept, accept-encoding, cache-control, content-length, host, i-twilio-idempotency-token, referer, user-agent, x-egress-region, x-forwarded-for, x-forwarded-host, x-forwarded-proto, x-home-region, x-twilio-requestid, x-twilio-signature
+      : 1

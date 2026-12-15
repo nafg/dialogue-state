@@ -1,6 +1,6 @@
 package io.github.nafg.dialoguestate.probes
 
-import io.github.nafg.dialoguestate.CallTree
+import io.github.nafg.dialoguestate.{CallInfo, CallTree}
 
 import zio.ZIO
 import zio.http.URL
@@ -9,7 +9,7 @@ import zio.http.URL
 sealed trait MissingFile extends Scenario {
   def message: CallTree.NoContinuation
 
-  override def callTree =
+  override def callTree(address: URL, call: CallInfo) =
     new CallTree.Gather(actionOnEmptyResult = true, timeout = 3) {
       override def message = MissingFile.this.message
       override def handle  = digits => ZIO.succeed(CallTree.Say(s"You pressed $digits"))

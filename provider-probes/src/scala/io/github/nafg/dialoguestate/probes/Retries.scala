@@ -1,7 +1,7 @@
 package io.github.nafg.dialoguestate.probes
 
 import io.github.nafg.dialoguestate.probes.Scenario.sentence
-import io.github.nafg.dialoguestate.{CallTree, RecordingResult}
+import io.github.nafg.dialoguestate.{CallInfo, CallTree, RecordingResult}
 
 import zio.ZIO
 import zio.http.{Status, URL}
@@ -10,12 +10,12 @@ import zio.http.{Status, URL}
 sealed trait Retries extends Scenario {
   def status: Status
 
-  override def appDescription =
+  override def appDescription                         =
     s"The app asks for a recording that # ends, and answers its status callback with ${status.code}."
-  override def callTree       = CallTree.Say("Please answer") &: Retries.record
-  override def caller         =
+  override def callTree(address: URL, call: CallInfo) = CallTree.Say("Please answer") &: Retries.record
+  override def caller                                 =
     List(CallerStep.WaitForBeep, sentence, CallerStep.Press('#'), CallerStep.Wait(3), CallerStep.HangUp)
-  override def watchSeconds   = 60
+  override def watchSeconds                           = 60
 
   override def refusal(request: ProviderRequest) =
     Option.when(request.path.startsWith("/recordingStatusCallback"))(status)
