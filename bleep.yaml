@@ -34,7 +34,7 @@ projects:
     extends: template-cross-all
     folder: ./testkit
   dialogue-state-twilio:
-    dependencies: com.twilio.sdk:twilio:13.3.0
+    dependencies: com.twilio.sdk:twilio:13.3.1
     dependsOn: dialogue-state-twilio-base
     extends: template-cross-all
     folder: ./twilio
