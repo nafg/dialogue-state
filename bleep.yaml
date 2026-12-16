@@ -63,7 +63,7 @@ projects:
     folder: ./twilio-testkit
   provider-probes:
     dependencies:
-    - com.microsoft.playwright:playwright:1.65.2
+    - com.microsoft.playwright:playwright:1.66.0
     - module: com.ngrok:ngrok-java-native:1.1.1
       publication:
         classifier: linux-x86_64
