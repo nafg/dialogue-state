@@ -100,6 +100,7 @@ object Probe extends ZIOAppDefault {
                                    })
                        access   <- provider.app(s"$address/call")
                        settings <- provider.accountSettings
+                       start    <- Clock.instant
                        callers  <-
                          ZIO.foreach(byLabel.toList.sortBy(_._1)) { (label, scenario) =>
                            Ref.make(0).flatMap { attempts =>
@@ -121,11 +122,16 @@ object Probe extends ZIOAppDefault {
                          }
                        _        <- ZIO.sleep(scenarios.map(_.watchSeconds).max.seconds)
                        recorded <- recorded.get
+                       alerts   <- provider.alerts(start)
                      } yield (
-                       callers.map { (to, scenario, steps) =>
+                       callers.map { (to, scenario, log) =>
+                         val requests = recorded.requests.collect { case (`to`, request) => request }.sortBy(_.at)
+                         val callSid  = requests.flatMap(_.param("CallSid")).headOption
                          scenario -> ObservedCall(
-                           recorded.requests.collect { case (`to`, request) => request }.sortBy(_.at),
-                           steps
+                           requests,
+                           log.steps,
+                           log.heard,
+                           alerts.map(byCall => callSid.flatMap(byCall.get).getOrElse(Nil))
                          )
                        },
                        settings

@@ -20,7 +20,8 @@ trait Caller {
     * @param access
     *   what `connect` in `caller.html` needs to call the provider's app
     * @return
-    *   when the caller started each step. Fails if the call didn't connect, or the caller couldn't take its steps.
+    *   when the caller started each step, and what it heard. Fails if the call didn't connect, or the caller couldn't
+    *   take its steps.
     */
   def call(
     provider: Provider.Kind,
@@ -28,10 +29,13 @@ trait Caller {
     to: String,
     steps: List[CallerStep],
     pageUrl: String
-  ): Task[Vector[(Instant, CallerStep)]]
+  ): Task[Caller.Log]
 }
 
 object Caller {
+
+  /** What happened on the caller's side of a call: when it started each step, and what it heard, in order */
+  final case class Log(steps: Vector[(Instant, CallerStep)], heard: Vector[Heard])
 
   private def stepJson(step: CallerStep) =
     step match {
@@ -63,14 +67,18 @@ object Caller {
                        var connected  = false
                        var failure    = Option.empty[String]
                        val started    = Vector.newBuilder[(Instant, CallerStep)]
+                       val heard      = Vector.newBuilder[Heard]
                        val report     = new FunctionCallback {
                          override def call(args: AnyRef*): AnyRef = {
                            println(s"$to     ${args.mkString(" ")}")
                            args.map(_.toString) match {
-                             case Seq("connected")   => connected = true
-                             case Seq("step", index) => started += Instant.now -> steps(index.toInt)
-                             case Seq("failed", why) => failure = failure.orElse(Some(why))
-                             case _                  => ()
+                             case Seq("connected")                 => connected = true
+                             case Seq("step", index)               => started += Instant.now -> steps(index.toInt)
+                             case Seq("failed", why)               => failure = failure.orElse(Some(why))
+                             case Seq("heard", pitch, length, ago) =>
+                               val end = Instant.now.minusMillis(ago.toLong)
+                               heard += Heard(end.minusMillis(length.toLong), end, Some(pitch.toInt).filter(_ > 0))
+                             case _                                => ()
                            }
                            null
                          }
@@ -95,7 +103,7 @@ object Caller {
                        } finally playwright.close()
                        if (!connected) throw RuntimeException(s"$to didn't connect")
                        failure.foreach(why => throw RuntimeException(s"$to: $why"))
-                       started.result()
+                       Caller.Log(started.result(), heard.result())
                      }
       } yield result
   })

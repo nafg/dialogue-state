@@ -4,32 +4,75 @@
 <script src="https://cdn.jsdelivr.net/npm/@telnyx/webrtc@2.28.3/lib/bundle.js"></script>
 <script>
   // `report` is given by Caller.scala, and takes "connected", "step" and its index, "ended" and why, "problem" and
-  // what, or "failed" and why the caller couldn't take its steps
+  // what, "failed" and why the caller couldn't take its steps, or "heard", a pitch, a length and an age (see `hear`)
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
   const problem = detail => report('problem', detail)
   const failed = detail => report('failed', detail)
 
-  // Resolves when the tone at the start of a recording ends: one steady pitch holding most of the sound's energy.
+  // The frequency bin of the tone that the caller hears now, or -1 if it isn't a tone: one steady pitch holding most of
+  // the sound's energy
+  function toneBin(analyser, bins) {
+    analyser.getFloatFrequencyData(bins)
+    const power = bins.map(db => 10 ** (db / 10))
+    const total = power.reduce((a, b) => a + b, 0)
+    const peak = power.indexOf(Math.max(...power))
+    const nearPeak = power.slice(Math.max(0, peak - 3), peak + 4).reduce((a, b) => a + b, 0)
+    return total > 1e-6 && nearPeak / total > 0.9 ? peak : -1
+  }
+
+  // Resolves when the tone at the start of a recording ends
   async function beepEnd(analyser, isOver) {
     const bins = new Float32Array(analyser.frequencyBinCount)
     let pitch = -1, steadySince = 0
     while (!isOver()) {
-      analyser.getFloatFrequencyData(bins)
-      const power = bins.map(db => 10 ** (db / 10))
-      const total = power.reduce((a, b) => a + b, 0)
-      const peak = power.indexOf(Math.max(...power))
-      const nearPeak = power.slice(Math.max(0, peak - 3), peak + 4).reduce((a, b) => a + b, 0)
-      const isTone = total > 1e-6 && nearPeak / total > 0.9
+      const bin = toneBin(analyser, bins)
       const now = performance.now()
-      if (isTone && Math.abs(peak - pitch) <= 1) { /* still the same tone */ }
+      if (bin >= 0 && Math.abs(bin - pitch) <= 1) { /* still the same tone */ }
       else {
         if (pitch >= 0 && now - steadySince > 250) return true
-        pitch = isTone ? peak : -1
+        pitch = bin
         steadySince = now
       }
       await sleep(15)
     }
     return false
+  }
+
+  // Reports each stretch of sound that the caller hears for at least 0.2 s, until the returned function is called, as
+  // "heard", its pitch in Hz if it is one steady tone or else 0, its length in ms, and how many ms ago it ended. A
+  // stretch goes on through quiet of up to 0.4 s, and through a different sound of less than 0.1 s.
+  function hear(analyser, sampleRate) {
+    const bins = new Float32Array(analyser.frequencyBinCount)
+    const samples = new Float32Array(analyser.fftSize)
+    const samePitch = (a, b) => (a === 0) === (b === 0) && Math.abs(a - b) <= 30
+    let current = null, candidate = null
+    const finish = now => {
+      if (current && current.last - current.since >= 200)
+        report('heard', String(current.pitch), String(Math.round(current.last - current.since)),
+          String(Math.round(now - current.last)))
+      current = null
+    }
+    const timer = setInterval(() => {
+      const now = performance.now()
+      analyser.getFloatTimeDomainData(samples)
+      if (Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length) <= 0.005) {
+        if (current && now - current.last > 400) finish(now)
+        candidate = null
+        return
+      }
+      const bin = toneBin(analyser, bins)
+      const pitch = bin < 0 ? 0 : Math.round(bin * sampleRate / analyser.fftSize)
+      if (current && samePitch(current.pitch, pitch)) { current.last = now; candidate = null }
+      else if (candidate && samePitch(candidate.pitch, pitch)) {
+        if (now - candidate.since >= 100) {
+          finish(now)
+          current = { pitch, since: candidate.since, last: now }
+          candidate = null
+        }
+      }
+      else candidate = { pitch, since: now }
+    }, 20)
+    return () => { clearInterval(timer); finish(performance.now()) }
   }
 
   // Each starts a call, and resolves once it is connected or has failed. `onEnd` is called with why the call ended.
@@ -122,6 +165,7 @@
     analyser.fftSize = 2048
     analyser.smoothingTimeConstant = 0
     if (!over) audio.createMediaStreamSource(call.sound()).connect(analyser)
+    const stopHearing = hear(analyser, audio.sampleRate)
 
     const timer = setTimeout(() => { failed(`hung up after ${maxSeconds}s`); call.hangUp() }, maxSeconds * 1000)
     for (const [index, step] of steps.entries()) {
@@ -141,6 +185,7 @@
     }
     await ended
     clearTimeout(timer)
+    stopHearing()
     call.close()
     await audio.close()
   }
