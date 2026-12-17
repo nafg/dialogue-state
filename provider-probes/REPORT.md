@@ -164,3 +164,59 @@ The app plays a file that it serves itself, and says something. The caller waits
 | Headers of the requests for the file | accept, accept-encoding, cache-control, content-length, host, i-twilio-idempotency-token, referer, user-agent, x-egress-region, x-forwarded-for, x-forwarded-host, x-forwarded-proto, x-home-region, x-twilio-requestid, x-twilio-signature (1 of 1) | not run |
 | Last run | 2026-12-13, 1 call | not run |
 | Account settings | none, so Twilio's defaults | not run |
+
+## A file to play: an MP3 file (the control), served as audio/mpeg
+
+The app plays an MP3 file (the control) of a tone of 440 Hz for 4 seconds, served as audio/mpeg, then a WAV file of a tone of 880 Hz, and waits 15 seconds. The caller waits 10 seconds and hangs up.
+
+|  | Twilio | Telnyx |
+| --- | --- | --- |
+| The file's tone (440 Hz) | 4.0 s (3 of 3) | 4.2 s (3 of 3) |
+| Other sound before the next file's tone | none (3 of 3) | none (3 of 3) |
+| The next file's tone (880 Hz) | heard (3 of 3) | heard (3 of 3) |
+| The call ended before the caller hung up | no (3 of 3) | no (3 of 3) |
+| Alerts about the file | none (3 of 3) | not checked (3 of 3) |
+| Last run | 2026-12-17, 3 calls | 2026-12-17, 3 calls |
+| Account settings | none, so Twilio's defaults | not checked |
+
+## A file to play: an .m4a file (AAC in MP4), served as audio/mp4
+
+The app plays an .m4a file (AAC in MP4) of a tone of 440 Hz for 4 seconds, served as audio/mp4, then a WAV file of a tone of 880 Hz, and waits 15 seconds. The caller waits 10 seconds and hangs up.
+
+|  | Twilio | Telnyx |
+| --- | --- | --- |
+| The file's tone (440 Hz) | none (3 of 3) | none (3 of 3) |
+| Other sound before the next file's tone | 1.9 s (3 of 3) | 3.0 s (2 of 3); 2.9 s (1 of 3) |
+| The next file's tone (880 Hz) | heard (3 of 3) | not heard (3 of 3) |
+| The call ended before the caller hung up | no (3 of 3) | yes (3 of 3) |
+| Alerts about the file | 12300 Invalid Content-Type (3 of 3) | not checked (3 of 3) |
+| Last run | 2026-12-17, 3 calls | 2026-12-17, 3 calls |
+| Account settings | none, so Twilio's defaults | not checked |
+
+## A file to play: an .m4a file (AAC in MP4), served as audio/x-m4a
+
+The app plays an .m4a file (AAC in MP4) of a tone of 440 Hz for 4 seconds, served as audio/x-m4a, then a WAV file of a tone of 880 Hz, and waits 15 seconds. The caller waits 10 seconds and hangs up.
+
+|  | Twilio | Telnyx |
+| --- | --- | --- |
+| The file's tone (440 Hz) | none (3 of 3) | 4.0 s (3 of 3) |
+| Other sound before the next file's tone | 1.8 s (3 of 3) | none (3 of 3) |
+| The next file's tone (880 Hz) | heard (3 of 3) | heard (3 of 3) |
+| The call ended before the caller hung up | no (3 of 3) | no (3 of 3) |
+| Alerts about the file | 12300 Invalid Content-Type (3 of 3) | not checked (3 of 3) |
+| Last run | 2026-12-17, 3 calls | 2026-12-17, 3 calls |
+| Account settings | none, so Twilio's defaults | not checked |
+
+## A file to play: an .m4a file (AAC in MP4), served as audio/mpeg
+
+The app plays an .m4a file (AAC in MP4) of a tone of 440 Hz for 4 seconds, served as audio/mpeg, then a WAV file of a tone of 880 Hz, and waits 15 seconds. The caller waits 10 seconds and hangs up.
+
+|  | Twilio | Telnyx |
+| --- | --- | --- |
+| The file's tone (440 Hz) | none (3 of 3) | none (3 of 3) |
+| Other sound before the next file's tone | 3.5 s (2 of 3); 3.3 s (1 of 3) | 3.0 s (1 of 3); 3.1 s (1 of 3); 2.9 s (1 of 3) |
+| The next file's tone (880 Hz) | not heard (3 of 3) | not heard (3 of 3) |
+| The call ended before the caller hung up | yes (3 of 3) | yes (3 of 3) |
+| Alerts about the file | 11200 HTTP retrieval failure; 12300 Invalid Content-Type (3 of 3) | not checked (3 of 3) |
+| Last run | 2026-12-17, 3 calls | 2026-12-17, 3 calls |
+| Account settings | none, so Twilio's defaults | not checked |

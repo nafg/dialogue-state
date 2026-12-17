@@ -126,3 +126,62 @@ retries-after-server-error:
   facts:
     Recording status callbacks in the 60 seconds from the first:
       '1': 3
+play-tone-mp3-as-audio-mpeg:
+  last run: '2026-12-17'
+  calls: 3
+  facts:
+    The file's tone (440 Hz):
+      4.2 s: 3
+    Other sound before the next file's tone:
+      none: 3
+    The next file's tone (880 Hz):
+      heard: 3
+    The call ended before the caller hung up:
+      'no': 3
+    Alerts about the file:
+      not checked: 3
+play-tone-m4a-as-audio-mp4:
+  last run: '2026-12-17'
+  calls: 3
+  facts:
+    The file's tone (440 Hz):
+      none: 3
+    Other sound before the next file's tone:
+      3.0 s: 2
+      2.9 s: 1
+    The next file's tone (880 Hz):
+      not heard: 3
+    The call ended before the caller hung up:
+      'yes': 3
+    Alerts about the file:
+      not checked: 3
+play-tone-m4a-as-audio-x-m4a:
+  last run: '2026-12-17'
+  calls: 3
+  facts:
+    The file's tone (440 Hz):
+      4.0 s: 3
+    Other sound before the next file's tone:
+      none: 3
+    The next file's tone (880 Hz):
+      heard: 3
+    The call ended before the caller hung up:
+      'no': 3
+    Alerts about the file:
+      not checked: 3
+play-tone-m4a-as-audio-mpeg:
+  last run: '2026-12-17'
+  calls: 3
+  facts:
+    The file's tone (440 Hz):
+      none: 3
+    Other sound before the next file's tone:
+      3.0 s: 1
+      3.1 s: 1
+      2.9 s: 1
+    The next file's tone (880 Hz):
+      not heard: 3
+    The call ended before the caller hung up:
+      'yes': 3
+    Alerts about the file:
+      not checked: 3
