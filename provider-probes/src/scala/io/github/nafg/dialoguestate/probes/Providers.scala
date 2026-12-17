@@ -143,19 +143,21 @@ final class TwilioProvider(credentials: TwilioProvider.Credentials) extends Prov
     }.unit
 
   /** The Debugger's alerts. An alert's text is a form, with its message in `Msg` and the address it is about in `url`.
+    * The API may leave out an alert's date and text.
     */
   override def alerts(since: Instant) =
     ZIO.attemptBlocking {
       val alerts = Alert.reader().setStartDate(since.atZone(ZoneOffset.UTC)).read(client).asScala.toList
-      Some(alerts.sortBy(_.getDateCreated.toInstant).groupMap(_.getResourceSid) { alert =>
-        val text = alert.getAlertText
+      Some(alerts.sortBy(alert => Option(alert.getDateCreated).map(_.toInstant)).groupMap(_.getResourceSid) { alert =>
+        val alertText = Option(alert.getAlertText).getOrElse("")
+        val text      = alertText
           .split('&')
           .map(_.split("=", 2))
           .collect { case Array(key, value) =>
             key -> URLDecoder.decode(value, UTF_8)
           }
           .toMap
-        ProviderAlert(alert.getErrorCode, text.getOrElse("Msg", alert.getAlertText), text.get("url"))
+        ProviderAlert(alert.getErrorCode, text.getOrElse("Msg", alertText), text.get("url"))
       })
     }
 }
