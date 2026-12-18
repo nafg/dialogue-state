@@ -27,8 +27,44 @@ final case class ProviderRequest(at: Instant, path: String, params: Map[String, 
   def param(name: String): Option[String] = params.get(name)
 }
 
-/** What happened in one call: the provider's requests, in the order they came, and when the caller started each step */
-final case class ObservedCall(requests: Vector[ProviderRequest], steps: Vector[(Instant, CallerStep)]) {
+/** A stretch of sound that the caller heard, of at least 0.2 s
+  *
+  * @param pitch
+  *   its frequency in Hz, if it was one steady tone
+  */
+final case class Heard(start: Instant, end: Instant, pitch: Option[Int]) {
+  def seconds: Double = Duration.between(start, end).toMillis / 1000.0
+
+  /** Whether it was a tone of about `hz` */
+  def isTone(hz: Int): Boolean = pitch.exists(pitch => (pitch - hz).abs <= 30)
+}
+
+/** An error or warning that the provider logged for a call
+  *
+  * @param url
+  *   the address that it is about, if it says
+  */
+final case class ProviderAlert(code: String, message: String, url: Option[String]) {
+  override def toString = s"$code $message"
+}
+
+/** What happened in one call
+  *
+  * @param requests
+  *   the provider's requests, in the order they came
+  * @param steps
+  *   when the caller started each step
+  * @param heard
+  *   what the caller heard, in order
+  * @param alerts
+  *   the errors and warnings that the provider logged for the call, in order, or None if the provider has none to check
+  */
+final case class ObservedCall(
+  requests: Vector[ProviderRequest],
+  steps: Vector[(Instant, CallerStep)],
+  heard: Vector[Heard],
+  alerts: Option[List[ProviderAlert]]
+) {
   def started(step: CallerStep): Option[Instant] = steps.collectFirst { case (at, `step`) => at }
 
   def callRequestsAfter(step: CallerStep): Vector[ProviderRequest] =
@@ -83,5 +119,6 @@ object Scenario {
   val sentence: CallerStep.Say =
     CallerStep.Say("The weather is very nice today, so I am going for a walk in the park.", "weather.ogg")
 
-  val all: List[Scenario] = RecordingEnded.all ++ Transcription.all ++ MissingFile.all ++ Retries.all :+ PlayRequest
+  val all: List[Scenario] =
+    RecordingEnded.all ++ Transcription.all ++ MissingFile.all ++ Retries.all ++ (PlayRequest :: FileFormat.all)
 }

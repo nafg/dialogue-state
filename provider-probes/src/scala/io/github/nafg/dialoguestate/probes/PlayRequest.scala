@@ -1,7 +1,5 @@
 package io.github.nafg.dialoguestate.probes
 
-import java.nio.{ByteBuffer, ByteOrder}
-
 import io.github.nafg.dialoguestate.{CallInfo, CallTree}
 
 import zio.http.*
@@ -10,16 +8,7 @@ import zio.http.*
 object PlayRequest extends Scenario {
   private val signatureHeader = "X-Twilio-Signature"
 
-  /** A second of a 440 Hz tone, as 8 kHz 16-bit mono PCM */
-  private val tone = {
-    val samples = 8000
-    val buffer  = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
-    buffer.put("RIFF".getBytes).putInt(36 + samples * 2).put("WAVE".getBytes)
-    buffer.put("fmt ".getBytes).putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
-    buffer.put("data".getBytes).putInt(samples * 2)
-    for (i <- 0 until samples) buffer.putShort((math.sin(2 * math.Pi * 440 * i / 8000) * 8000).toShort)
-    buffer.array
-  }
+  private val tone = Wav.tone(440, 1)
 
   override def name           = "play-request-signature"
   override def title          = "A file to play from the app's own server"

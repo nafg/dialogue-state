@@ -1,7 +1,10 @@
 package io.github.nafg.dialoguestate.probes
 
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
 import java.security.SecureRandom
+import java.time.{Instant, ZoneOffset}
 import java.util.HexFormat
 
 import scala.jdk.CollectionConverters.*
@@ -15,6 +18,7 @@ import com.twilio.http.{HttpMethod, TwilioRestClient}
 import com.twilio.jwt.accesstoken.{AccessToken, VoiceGrant}
 import com.twilio.rest.api.v2010.account.recording.Transcription
 import com.twilio.rest.api.v2010.account.{Application, Recording}
+import com.twilio.rest.monitor.v1.Alert
 import zio.http.*
 import zio.json.*
 import zio.json.ast.Json
@@ -40,6 +44,11 @@ trait Provider {
 
   /** Deletes a recording that a call made, with its transcriptions */
   def removeRecording(id: String): ZIO[Client, Throwable, Unit]
+
+  /** The errors and warnings that the provider logged since `since`, by call ID, oldest first, or None if it has none
+    * to check
+    */
+  def alerts(since: Instant): ZIO[Client, Throwable, Option[Map[String, List[ProviderAlert]]]]
 }
 
 object Provider {
@@ -132,6 +141,25 @@ final class TwilioProvider(credentials: TwilioProvider.Credentials) extends Prov
         Transcription.deleter(id, transcription.getSid).delete(client)
       Recording.deleter(id).delete(client)
     }.unit
+
+  /** The Debugger's alerts. An alert's text is a form, with its message in `Msg` and the address it is about in `url`.
+    * The API may leave out an alert's date and text.
+    */
+  override def alerts(since: Instant) =
+    ZIO.attemptBlocking {
+      val alerts = Alert.reader().setStartDate(since.atZone(ZoneOffset.UTC)).read(client).asScala.toList
+      Some(alerts.sortBy(alert => Option(alert.getDateCreated).map(_.toInstant)).groupMap(_.getResourceSid) { alert =>
+        val alertText = Option(alert.getAlertText).getOrElse("")
+        val text      = alertText
+          .split('&')
+          .map(_.split("=", 2))
+          .collect { case Array(key, value) =>
+            key -> URLDecoder.decode(value, UTF_8)
+          }
+          .toMap
+        ProviderAlert(alert.getErrorCode, text.getOrElse("Msg", alertText), text.get("url"))
+      })
+    }
 }
 
 object TwilioProvider extends Provider.Kind {
@@ -162,6 +190,8 @@ final class TelnyxProvider(apiKey: String) extends Provider {
     new TelnyxCallStateServer(zio.http.Path.root, mainCallTree, Provider.voice)
 
   override def accountSettings = ZIO.none
+
+  override def alerts(since: Instant) = ZIO.none
 
   private def send(method: Method, path: String, body: Option[Json] = None) =
     for {
