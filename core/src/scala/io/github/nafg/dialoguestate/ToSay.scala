@@ -25,6 +25,11 @@ object ToSay {
   implicit val toSayLocalTime: ToSay[LocalTime] =
     ToSay(_.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)))
   implicit val toSaySay: ToSay[CallTree.Say]    = new ToSay(_.text)
+  implicit val toSayDTMF: ToSay[DTMF]           = make {
+    case DTMF('*') => "star"
+    case DTMF('#') => "pound"
+    case digit     => digit.toString
+  }
 
   case class Said(override val toString: String) extends AnyVal
   object Said {
