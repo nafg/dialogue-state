@@ -70,14 +70,17 @@ abstract class CallStateServer(
       val awaitCallback = result.fold[CallTree.Callback](refusal => ZIO.fail(Left(refusal)), handle)
       recording.terminator
         .succeed(recordingTerminator(queryParams))
-        .zipRight(
+        .flatMap { isFirstRequest =>
           if (isCallOver(queryParams))
             // Twilio gives up on a request after 15 seconds
-            awaitCallback
-              .timeoutFail(Right(new TimeoutException("The call ended before its recording was ready")))(15.seconds)
-          else
+            awaitCallback.timeoutFail(Right(new TimeoutException("The call ended before its recording was ready")))(
+              15.seconds
+            )
+          else if (isFirstRequest)
             awaitCallback.timeoutFail(Left("Please wait..."))(5.seconds)
-        )
+          else
+            awaitCallback.timeoutFail(Left("We're still working on it. Thank you for your patience."))(7500.millis)
+        }
         .flatMap(postHandle)
     }
 

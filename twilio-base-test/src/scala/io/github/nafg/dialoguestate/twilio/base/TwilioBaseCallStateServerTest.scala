@@ -61,6 +61,24 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         said    <- call.advance
       } yield assertTrue(said == say(Some(RecordingResult.Terminator.Key('#')).toString))
     },
+    test("a caller who keeps waiting for a recording hears something else after the first time, and less often") {
+      for {
+        call   <- TestCall(record)
+        _      <- call.advanceToRecord
+        first  <- call.advanceWithKey('#').fork
+        _      <- TestClock.adjust(5.seconds)
+        said1  <- first.join.flip
+        second <- call.advance.fork
+        _      <- TestClock.adjust(7.seconds)
+        early  <- second.poll
+        _      <- TestClock.adjust(500.millis)
+        said2  <- second.join.flip
+      } yield assertTrue(
+        said1 == Left("Please wait..."),
+        early.isEmpty,
+        said2 == Left("We're still working on it. Thank you for your patience.")
+      )
+    },
     test("after a hangup, the call tree gets the recording with text that takes 7 seconds") {
       for {
         call   <- TestCall(sayText)
