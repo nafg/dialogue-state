@@ -60,16 +60,14 @@ abstract class CallStateServer(
         }
         .flatMap(interpretTree)
 
-    def timeoutOrRetry[A](result: UIO[A]): ZIO[Any, Left[String, Nothing], A] =
-      result.timeoutFail(Left("Please wait..."))(
-        // Twilio gives up on a request after 15 seconds
-        if (isCallOver(queryParams)) 15.seconds else 5.seconds
-      )
-
     // A timeout fails outside postHandle, so the call state stays as it is and the next request waits for the same
     // recording. A recording that did not complete goes through postHandle, which asks for a new one.
     def awaitRecording[A](result: IO[String, A])(handle: A => CallTree.Callback) =
-      timeoutOrRetry(result.either)
+      result.either
+        .timeoutFail(Left("Please wait..."))(
+          // Twilio gives up on a request after 15 seconds
+          if (isCallOver(queryParams)) 15.seconds else 5.seconds
+        )
         .flatMap {
           case Right(a)      => postHandle(handle(a))
           case Left(refusal) => postHandle(ZIO.fail(Left(refusal)))
