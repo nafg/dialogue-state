@@ -1,5 +1,7 @@
 package io.github.nafg.dialoguestate
 
+import java.util.concurrent.TimeoutException
+
 import zio.http.*
 import zio.{IO, Ref, Task, UIO, ZIO, ZLayer, durationInt}
 
@@ -69,10 +71,12 @@ abstract class CallStateServer(
       recording.terminator
         .succeed(recordingTerminator(queryParams))
         .zipRight(
-          awaitCallback.timeoutFail(Left("Please wait..."))(
+          if (isCallOver(queryParams))
             // Twilio gives up on a request after 15 seconds
-            if (isCallOver(queryParams)) 15.seconds else 5.seconds
-          )
+            awaitCallback
+              .timeoutFail(Right(new TimeoutException("The call ended before its recording was ready")))(15.seconds)
+          else
+            awaitCallback.timeoutFail(Left("Please wait..."))(5.seconds)
         )
         .flatMap(postHandle)
     }
