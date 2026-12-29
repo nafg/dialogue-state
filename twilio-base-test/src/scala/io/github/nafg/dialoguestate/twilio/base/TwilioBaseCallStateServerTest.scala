@@ -82,6 +82,17 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         said   <- last.join
       } yield assertTrue(said == say("No text"))
     },
+    test("after a hangup, the call tree gets a recording that takes 6 seconds, without its text") {
+      for {
+        call   <- TestCall(sayText)
+        record <- call.advanceToRecord
+        last   <- call.advanceAfterHangup.fork
+        _      <- TestClock.adjust(6.seconds)
+        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _      <- TestClock.adjust(9.seconds)
+        said   <- last.join
+      } yield assertTrue(said == say("No text"))
+    },
     test("a caller who wasn't heard is told so, and asked to record again") {
       for {
         call  <- TestCall(record)

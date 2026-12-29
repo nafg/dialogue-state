@@ -94,7 +94,7 @@ abstract class CallStateServer(
         }
       case CallState.AwaitingTranscribedRecording(tree, recording, text) =>
         val awaitText = if (isCallOver(queryParams)) text.await.timeout(10.seconds).map(_.flatten) else text.await
-        awaitRecording(recording, recording.url.await <*> awaitText <*> recording.terminator.await) {
+        awaitRecording(recording, recording.url.await <&> awaitText <*> recording.terminator.await) {
           case (url, text, terminator) => tree.handle(url, text, terminator)
         }
     }
