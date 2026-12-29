@@ -21,11 +21,12 @@ private object Tags {
   val Say   = TypedTag[String]("Say", modifiers = Nil, void = false)
   val voice = attr("voice")
 
-  val Record                  = TypedTag[String]("Record", modifiers = Nil, void = false)
-  val maxLength               = attr("maxLength")
-  val recordingStatusCallback = attr("recordingStatusCallback")
-  val transcribe              = attr("transcribe")
-  val transcribeCallback      = attr("transcribeCallback")
+  val Record                       = TypedTag[String]("Record", modifiers = Nil, void = false)
+  val maxLength                    = attr("maxLength")
+  val recordingStatusCallback      = attr("recordingStatusCallback")
+  val recordingStatusCallbackEvent = attr("recordingStatusCallbackEvent")
+  val transcribe                   = attr("transcribe")
+  val transcribeCallback           = attr("transcribeCallback")
 
   val Pay              = TypedTag[String]("Pay", modifiers = Nil, void = false)
   val description      = attr("description")
@@ -77,8 +78,9 @@ private object Tags {
         Record(
           maxLen.map(maxLength := _),
           silenceTimeout.map(timeout := _),
-          finishOnKey             := finishOn.mkString,
-          recordingStatusCallback := recordingStatusCB.encode,
+          finishOnKey                  := finishOn.mkString,
+          recordingStatusCallback      := recordingStatusCB.encode,
+          recordingStatusCallbackEvent := "completed absent",
           transcribeCB match {
             case None        => modifier()
             case Some(value) => modifier(transcribe := "true", transcribeCallback := value.encode)

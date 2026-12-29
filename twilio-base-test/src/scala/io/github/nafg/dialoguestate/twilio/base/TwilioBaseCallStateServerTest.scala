@@ -81,6 +81,17 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         _      <- TestClock.adjust(10.seconds)
         said   <- last.join
       } yield assertTrue(said == say("No text"))
+    },
+    test("a caller who wasn't heard is told so, and asked to record again") {
+      for {
+        call  <- TestCall(record)
+        first <- call.advanceToRecord
+        _     <- call.sendRecordingAbsent(first)
+        retry <- call.advance
+      } yield assertTrue(
+        retry.startsWith(say("We didn't hear anything. Please try again.")),
+        retry.exists(_.isInstanceOf[Node.Record])
+      )
     }
   ) @@ TestAspect.timeout(30.seconds)
 }
