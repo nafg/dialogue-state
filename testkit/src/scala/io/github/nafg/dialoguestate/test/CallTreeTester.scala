@@ -25,9 +25,10 @@ object CallTreeTester {
   sealed trait Node
   object Node {
     case object Pause            extends Node
-    case object Play             extends Node
+    case class Play(url: URL)    extends Node
     case class Say(text: String) extends Node
-    case object Record           extends Node
+    case class Record(maxLength: Option[Duration], finishOnKey: Set[DTMF], silenceTimeout: Option[Duration])
+        extends Node
     case object Pay              extends Node
   }
 
@@ -80,7 +81,7 @@ object CallTreeTester {
   private def toNodes(noCont: CallTree.NoContinuation): List[Node] = noCont match {
     case CallTree.Pause(length)                      => List(Node.Pause)
     case CallTree.Say(text)                          => List(Node.Say(text))
-    case CallTree.Play(url)                          => List(Node.Play)
+    case CallTree.Play(url)                          => List(Node.Play(url))
     case CallTree.Sequence.NoContinuationOnly(elems) => elems.flatMap(toNodes)
   }
 
@@ -133,8 +134,10 @@ object CallTreeTester {
           case sequence: CallTree.Sequence.WithContinuation => interpretSequenceWithContinuation(sequence)
           case suspend: CallTree.Suspend                    => interpretSuspend(suspend)
           case noCont: CallTree.NoContinuation              => ZIO.succeed((None, accNodes ++ toNodes(noCont)))
-          case record: CallTree.Record                      => done(CallState(record), Node.Record)
-          case record: CallTree.Record.Transcribed          => done(CallState(record), Node.Record)
+          case record: CallTree.Record                      =>
+            done(CallState(record), Node.Record(record.maxLength, record.finishOnKey, record.silenceTimeout))
+          case record: CallTree.Record.Transcribed          =>
+            done(CallState(record), Node.Record(record.maxLength, record.finishOnKey, record.silenceTimeout))
           case pay: CallTree.Pay                            => done(CallState(pay), Node.Pay)
           case gather: CallTree.Gather.Base                 =>
             val messageNodes = toNodes(gather.message)
