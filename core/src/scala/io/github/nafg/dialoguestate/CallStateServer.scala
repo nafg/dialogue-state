@@ -64,19 +64,18 @@ abstract class CallStateServer(
     // recording. A recording that did not complete goes through postHandle, which asks for a new one.
     def awaitRecording[A](recording: CallState.PendingRecording, result: IO[String, A])(
       handle: A => CallTree.Callback
-    ) =
+    ) = {
+      val awaitCallback = result.fold[CallTree.Callback](refusal => ZIO.fail(Left(refusal)), handle)
       recording.terminator
         .succeed(recordingTerminator(queryParams))
         .zipRight(
-          result.either.timeoutFail(Left("Please wait..."))(
+          awaitCallback.timeoutFail(Left("Please wait..."))(
             // Twilio gives up on a request after 15 seconds
             if (isCallOver(queryParams)) 15.seconds else 5.seconds
           )
         )
-        .flatMap {
-          case Right(a)      => postHandle(handle(a))
-          case Left(refusal) => postHandle(ZIO.fail(Left(refusal)))
-        }
+        .flatMap(postHandle)
+    }
 
     callState match {
       case CallState.Ready(tree)                                         => postHandle(ZIO.succeed(tree))
