@@ -56,6 +56,8 @@ abstract class TwilioBaseCallStateServer(
         .copy(headers = Headers(Header.ContentType(MediaType.text.html)))
 
     def concat(that: Result) = Result(this.nodes ++ that.nodes, that.nextCallState)
+
+    override def mapNextCallState(f: CallState => CallState): Result = copy(nextCallState = nextCallState.map(f))
   }
 
   override protected def errorResult(message: String): Result =

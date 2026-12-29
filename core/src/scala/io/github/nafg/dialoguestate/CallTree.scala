@@ -71,6 +71,31 @@ object CallTree {
     override def unless(condition: Boolean): NoContinuation = when(!condition)
   }
 
+  /** A question whose answer can be refused (by failing with a `Left`), with an optional limit on how many times the
+    * caller is asked it.
+    */
+  trait AttemptLimit {
+
+    /** How many refused answers end the asking, after which `tooManyAttempts` follows instead of the question being
+      * asked again. `None` asks again however many times the answer is refused.
+      */
+    def maxAttempts: Option[Int] = None
+
+    /** What follows the last refused answer. By default, nothing: the call ends. */
+    def tooManyAttempts: CallTree = CallTree.empty
+  }
+
+  /** What follows the `failedAttempts`th refused answer to `question`: `reason`, then `question` again, or, if that was
+    * its last allowed attempt, `tooManyAttempts`
+    */
+  private[dialoguestate] def afterRefusal(question: CallTree, reason: String, failedAttempts: Int): CallTree = {
+    val said = CallTree.Say(reason) &: CallTree.Pause()
+    question match {
+      case limited: AttemptLimit if limited.maxAttempts.exists(failedAttempts >= _) => said &: limited.tooManyAttempts
+      case _                                                                        => said &: question
+    }
+  }
+
   sealed trait HasContinuation        extends CallTree {
     override def &:(that: NoContinuation): HasContinuation = this match {
       case sequence: Sequence.WithContinuation => sequence.copy(before = that :: sequence.before)
@@ -176,6 +201,7 @@ object CallTree {
       val finishOnKey: Set[DTMF],
       val silenceTimeout: Option[Duration]
     ) extends CallTree.HasContinuation
+        with AttemptLimit
 
     /** @param silenceTimeout
       *   How long the caller may stay silent before the recording ends (on Telnyx, only after they start speaking).
@@ -212,7 +238,8 @@ object CallTree {
       val actionOnEmptyResult: Boolean = true,
       val finishOnKey: Optional[DTMF] = Optional.Present('#'),
       val timeout: Int = 5
-    ) extends CallTree.HasContinuation {
+    ) extends CallTree.HasContinuation
+        with AttemptLimit {
       def numDigits: Optional[Int] = Optional.Absent
       def message: NoContinuation
       def handle: String => Callback

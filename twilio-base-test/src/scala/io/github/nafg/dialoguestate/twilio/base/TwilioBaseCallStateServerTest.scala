@@ -26,6 +26,13 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
       ZIO.succeed(CallTree.Say(transcriptionText.getOrElse("No text")))
   }
 
+  private object refuseTwice extends CallTree.Record {
+    override def maxAttempts: Option[Int]  = Some(2)
+    override def tooManyAttempts: CallTree = CallTree.Say("Too many attempts")
+    override def handle(recordingUrl: URL, terminator: Option[RecordingResult.Terminator]): CallTree.Callback =
+      CallTree.invalid("Refused")
+  }
+
   private def say(text: String) = List(Node.Say(text, TestCall.voice))
 
   override def spec: Spec[Any, Any] = suite("TwilioBaseCallStateServer")(
@@ -81,6 +88,16 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         _      <- TestClock.adjust(10.seconds)
         said   <- last.join
       } yield assertTrue(said == say("No text"))
+    },
+    test("a failed recording and a refused one both count toward the limit on attempts") {
+      for {
+        call   <- TestCall(refuseTwice)
+        first  <- call.advanceToRecord
+        _      <- call.sendRecordingFailed(first)
+        second <- call.advanceToRecord
+        _      <- call.sendRecordingCompleted(second, "https://example.com/recording")
+        said   <- call.advance
+      } yield assertTrue(said == say("Refused") ++ List(Node.Pause(1)) ++ say("Too many attempts"))
     }
   ) @@ TestAspect.timeout(30.seconds)
 }
