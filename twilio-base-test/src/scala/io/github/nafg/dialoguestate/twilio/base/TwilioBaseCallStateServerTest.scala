@@ -111,6 +111,44 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         said   <- last.join
       } yield assertTrue(said == say("No text"))
     },
+    test("a recording is handled once, even if the caller ends it with a key and hangs up before it's ready") {
+      for {
+        timesHandled <- Ref.make(0)
+        call         <- TestCall(new CallTree.Record {
+                          override def handle(url: URL, terminator: Option[RecordingResult.Terminator]): CallTree.Callback =
+                            timesHandled.update(_ + 1).as(CallTree.Say("Thank you"))
+                        })
+        record       <- call.advanceToRecord
+        afterKey     <- call.advanceWithKey('#').fork
+        _            <- TestClock.adjust(500.millis)
+        last         <- call.advanceAfterHangup.fork
+        _            <- TestClock.adjust(500.millis)
+        _            <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _            <- afterKey.await *> last.await
+        times        <- timesHandled.get
+      } yield assertTrue(times == 1)
+    },
+    test("a recording that the program fails to handle is given to it again by the last request") {
+      for {
+        hasFailed <- Ref.make(false)
+        call      <- TestCall(new CallTree.Record {
+                       override def handle(url: URL, terminator: Option[RecordingResult.Terminator]): CallTree.Callback =
+                         ZIO
+                           .fail(Right(new RuntimeException("Couldn't save the recording")))
+                           .delay(1.second)
+                           .unlessZIO(hasFailed.getAndSet(true))
+                           .as(CallTree.Say("Thank you"))
+                     })
+        record    <- call.advanceToRecord
+        afterKey  <- call.advanceWithKey('#').fork
+        _         <- TestClock.adjust(500.millis)
+        last      <- call.advanceAfterHangup.fork
+        _         <- TestClock.adjust(500.millis)
+        _         <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _         <- TestClock.adjust(1.second)
+        outcomes  <- afterKey.await <*> last.await
+      } yield assertTrue(List(outcomes._1, outcomes._2).count(_.isSuccess) == 1)
+    },
     test("a caller who wasn't heard is told so, and asked to record again") {
       for {
         call  <- TestCall(record)

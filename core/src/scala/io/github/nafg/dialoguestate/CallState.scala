@@ -3,7 +3,7 @@ package io.github.nafg.dialoguestate
 import java.util.UUID
 
 import zio.http.URL
-import zio.{Promise, Random, UIO}
+import zio.{Promise, Random, Ref, UIO}
 
 sealed trait CallState {
   def callTree: CallTree
@@ -25,7 +25,8 @@ object CallState       {
   case class PendingRecording(
     id: UUID,
     url: Promise[String, URL],
-    terminator: Promise[Nothing, Option[RecordingResult.Terminator]]
+    terminator: Promise[Nothing, Option[RecordingResult.Terminator]],
+    isHandled: Ref.Synchronized[Boolean]
   )
   object PendingRecording {
     def make: UIO[PendingRecording] =
@@ -33,6 +34,7 @@ object CallState       {
         id         <- Random.nextUUID
         url        <- Promise.make[String, URL]
         terminator <- Promise.make[Nothing, Option[RecordingResult.Terminator]]
-      } yield PendingRecording(id, url, terminator)
+        isHandled  <- Ref.Synchronized.make(false)
+      } yield PendingRecording(id, url, terminator, isHandled)
   }
 }
