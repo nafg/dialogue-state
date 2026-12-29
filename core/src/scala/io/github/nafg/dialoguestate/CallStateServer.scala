@@ -81,7 +81,13 @@ abstract class CallStateServer(
           else
             awaitCallback.timeoutFail(Left("We're still working on it. Thank you for your patience."))(7500.millis)
         }
-        .flatMap(postHandle)
+        .flatMap { callback =>
+          // If the caller hangs up while a request is waiting, Twilio's last request waits for the same recording
+          recording.isHandled.modifyZIO {
+            case false => postHandle(callback).map(_ -> true)
+            case true  => ZIO.fail(Left("The recording was already handled"))
+          }
+        }
     }
 
     callState match {
