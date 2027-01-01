@@ -13,10 +13,13 @@ import io.github.nafg.dialoguestate.{
 
 import scalatags.Text
 import zio.http.*
-import zio.{IO, Promise, UIO, ZIO}
+import zio.{Duration, IO, Promise, UIO, ZIO}
 
 /** @param serveCallsPage
   *   Whether to serve `calls`, a page for debugging. Anyone can open it, so only turn it on in development.
+  * @param presenceCheck
+  *   How long a call may go without a key press before the caller is asked to press a key to continue. If they don't
+  *   press it, the call ends. `None` never asks.
   */
 abstract class TwilioBaseCallStateServer(
   rootPath: Path,
@@ -24,8 +27,9 @@ abstract class TwilioBaseCallStateServer(
   voice: Voice,
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
   transcriberRoutes: Transcriber.StatusRoutes = Transcriber.StatusRoutes.BuiltIn,
-  serveCallsPage: Boolean = false
-) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService, serveCallsPage) {
+  serveCallsPage: Boolean = false,
+  presenceCheck: Option[Duration] = None
+) extends CallStateServer(rootPath, mainCallTree, requestVerificationMiddlewareService, serveCallsPage, presenceCheck) {
 
   private object untranscribedRecordingStatusRoute
       extends StatusRoute[StatusRoute.Params.Recording, CallState.AwaitingRecording](

@@ -6,11 +6,14 @@ import java.time.format.DateTimeFormatter
 import io.github.nafg.dialoguestate.twilio.base.*
 import io.github.nafg.dialoguestate.{CallInfo, CallTree, PaymentResult, RequestVerificationMiddlewareService}
 
-import zio.ZIO
+import zio.{Duration, ZIO}
 import zio.http.{Path, QueryParams}
 
 /** @param serveCallsPage
   *   Whether to serve `calls`, a page for debugging. Anyone can open it, so only turn it on in development.
+  * @param presenceCheck
+  *   How long a call may go without a key press before the caller is asked to press a key to continue. If they don't
+  *   press it, the call ends. `None` never asks.
   */
 class TwilioCallStateServer(
   rootPath: Path,
@@ -19,14 +22,16 @@ class TwilioCallStateServer(
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
   paymentConnector: Option[String] = None,
   transcriberStatusRoutes: Transcriber.StatusRoutes = Transcriber.StatusRoutes.BuiltIn,
-  serveCallsPage: Boolean = false
+  serveCallsPage: Boolean = false,
+  presenceCheck: Option[Duration] = None
 ) extends TwilioBaseCallStateServer(
       rootPath = rootPath,
       mainCallTree = mainCallTree,
       voice = voice,
       requestVerificationMiddlewareService = requestVerificationMiddlewareService,
       transcriberRoutes = transcriberStatusRoutes,
-      serveCallsPage = serveCallsPage
+      serveCallsPage = serveCallsPage,
+      presenceCheck = presenceCheck
     ) {
   override protected def toNode(pay: CallTree.Pay): Node.Pay =
     Node.Pay(

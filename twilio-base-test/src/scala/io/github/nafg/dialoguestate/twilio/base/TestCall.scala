@@ -5,7 +5,7 @@ import io.github.nafg.dialoguestate.{CallInfo, CallTree, DTMF, PaymentResult, Re
 import scalatags.Text
 import zio.http.*
 import zio.http.codec.HttpContentCodec
-import zio.{IO, Task, UIO, ZIO}
+import zio.{Chunk, Duration, IO, Task, UIO, ZIO}
 
 /** One call to a [[TwilioBaseCallStateServer]], driven the way Twilio drives it */
 private trait TestCall {
@@ -13,8 +13,14 @@ private trait TestCall {
   /** The nodes the server answers with when Twilio asks what the call does next */
   def advance: IO[CallTree.Failure, List[Node]]
 
+  /** [[advance]], when Twilio asks because a gather or a recording ended with `digits` */
+  def advanceWithDigits(digits: String): IO[CallTree.Failure, List[Node]]
+
   /** [[advance]], when Twilio asks because the caller ended a recording with `key` */
-  def advanceWithKey(key: DTMF): IO[CallTree.Failure, List[Node]]
+  final def advanceWithKey(key: DTMF): IO[CallTree.Failure, List[Node]] = advanceWithDigits(key.toString)
+
+  /** [[advance]], when Twilio asks because a payment ended with `result` */
+  def advanceWithPaymentResult(result: PaymentResult): IO[CallTree.Failure, List[Node]]
 
   /** [[advance]], when Twilio asks for the last time, because the caller hung up */
   def advanceAfterHangup: IO[CallTree.Failure, List[Node]]
@@ -38,18 +44,30 @@ private trait TestCall {
 private object TestCall {
   val voice = Voice("man")
 
-  def apply(callTree: CallTree): UIO[TestCall] = new Server(callTree).startCall
+  def apply(callTree: CallTree, presenceCheck: Option[Duration] = None): UIO[TestCall] =
+    new Server(callTree, presenceCheck).startCall
 
-  private class Server(callTree: CallTree)
+  private class Server(callTree: CallTree, presenceCheck: Option[Duration])
       extends TwilioBaseCallStateServer(
         rootPath = Path.root,
         mainCallTree = ZIO.succeed(callTree),
         voice = voice,
-        requestVerificationMiddlewareService = RequestVerificationMiddlewareService.NoVerification
+        requestVerificationMiddlewareService = RequestVerificationMiddlewareService.NoVerification,
+        presenceCheck = presenceCheck
       ) {
     override protected def polyglotResponse(nodes: List[Node], callInfo: CallInfo): Text.TypedTag[String] = ???
-    override protected def toNode(pay: CallTree.Pay): Node.Pay                                            = ???
-    override protected def paymentResult(queryParams: QueryParams): IO[CallTree.Failure, PaymentResult]   = ???
+    override protected def toNode(pay: CallTree.Pay): Node.Pay                                            =
+      Node.Pay(description = pay.description, paymentConnector = None, tokenType = pay.tokenType)()
+
+    // The params name a result by its position here, instead of the way Twilio describes it
+    private val paymentResults = List(
+      PaymentResult.Success("token", None, None, None, None, None),
+      PaymentResult.Failure.CallerInterruptedWithStar,
+      PaymentResult.Failure.TooManyFailedAttempts
+    )
+
+    override protected def paymentResult(queryParams: QueryParams): IO[CallTree.Failure, PaymentResult] =
+      ZIO.succeed(paymentResults(queryParams.getAll("Result").head.toInt))
 
     def startCall: UIO[TestCall] =
       makeCallsStates.map { callsStates =>
@@ -60,8 +78,12 @@ private object TestCall {
           override def advance: IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams.empty).map(_.nodes)
 
-          override def advanceWithKey(key: DTMF): IO[CallTree.Failure, List[Node]] =
-            advanceCall(callsStates, callInfo, QueryParams("Digits" -> key.toString)).map(_.nodes)
+          override def advanceWithDigits(digits: String): IO[CallTree.Failure, List[Node]] =
+            advanceCall(callsStates, callInfo, QueryParams("Digits" -> Chunk(digits))).map(_.nodes)
+
+          override def advanceWithPaymentResult(result: PaymentResult): IO[CallTree.Failure, List[Node]] =
+            advanceCall(callsStates, callInfo, QueryParams("Result" -> paymentResults.indexOf(result).toString))
+              .map(_.nodes)
 
           override def advanceAfterHangup: IO[CallTree.Failure, List[Node]] =
             advanceCall(callsStates, callInfo, QueryParams("CallStatus" -> "completed")).map(_.nodes)
