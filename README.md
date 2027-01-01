@@ -157,6 +157,7 @@ Every interpolated value requires a `ToSay` instance, so arbitrary case classes 
 Both `TwilioCallStateServer` (`dialogue-state-twilio` module) and `TelnyxCallStateServer` (`dialogue-state-telnyx` module) extend `TwilioBaseCallStateServer` and expose ZIO HTTP `routes`, `app`, and `serve`:
 
 - Webhook endpoint: `<rootPath>/call` (plus internal recording/transcription callback routes under `<rootPath>`).
+- Abandoned calls: by default, a call can go on for as long as the line stays up, even if nobody is there. With `presenceCheck = Some(5.minutes)`, once there has been no key press for 5 minutes, the caller is asked to press a random digit before the call goes on, and the call ends if they don't. The question comes between steps, so a long recording or playback finishes first.
 - Optional debug page: pass `serveCallsPage = true` (development only) to inspect active call states at `GET <rootPath>/calls`.
 - **Browser simulator:** responses are polyglot XML/HTML. Twilio and Telnyx parse them as TwiML/TeXML, while opening `<rootPath>/call?CallSid=1&From=%2B15551234567&To=%2B15559876543` in a browser (with `RequestVerificationMiddlewareService.NoVerification`) renders clickable menu buttons, digit inputs, and recording/payment triggers for local testing.
 

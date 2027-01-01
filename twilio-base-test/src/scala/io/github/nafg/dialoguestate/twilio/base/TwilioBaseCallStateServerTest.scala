@@ -1,9 +1,10 @@
 package io.github.nafg.dialoguestate.twilio.base
 
-import io.github.nafg.dialoguestate.{CallTree, RecordingResult}
+import io.github.nafg.dialoguestate.{CallTree, Menu, PaymentResult, RecordingResult}
 
 import zio.*
 import zio.http.*
+import zio.prelude.NonEmptyList
 import zio.test.*
 
 object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
@@ -26,7 +27,27 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
       ZIO.succeed(CallTree.Say(transcriptionText.getOrElse("No text")))
   }
 
+  private object menu extends Menu[String](CallTree.Say("Main menu"), NonEmptyList("sales")) {
+    override protected def handleChoice: String => CallTree.Callback = _ => ZIO.succeed(CallTree.Say("Sales"))
+  }
+
   private def say(text: String) = List(Node.Say(text, TestCall.voice))
+
+  private object optionalThenRecord extends CallTree.Gather() {
+    override def message: CallTree.NoContinuation    = CallTree.Say("Press a key to skip")
+    override def handle: String => CallTree.Callback = _ => ZIO.succeed(record)
+  }
+
+  private def asksForDigits(nodes: List[Node]) = nodes.exists(_.isInstanceOf[Node.Gather])
+
+  /** The key that the caller is asked to press to show they are there */
+  private def pressToContinue(nodes: List[Node]): Option[String] = {
+    val Question = "Are you still there\\? Press (\\d) to continue\\.".r
+    nodes
+      .collect { case gather: Node.Gather => gather.children }
+      .flatten
+      .collectFirst { case Node.Say(Question(key), _) => key }
+  }
 
   override def spec: Spec[Any, Any] = suite("TwilioBaseCallStateServer")(
     test("after a failed recording, the caller is asked to record again and the call continues") {
@@ -159,6 +180,111 @@ object TwilioBaseCallStateServerTest extends ZIOSpecDefault {
         retry.startsWith(say("We didn't hear anything. Please try again.")),
         retry.exists(_.isInstanceOf[Node.Record])
       )
+    },
+    test("a caller who hasn't pressed a key for too long is asked to, though no prompt is repeating") {
+      for {
+        call    <- TestCall(optionalThenRecord, presenceCheck = Some(5.minutes))
+        _       <- call.advance
+        records <- call.advanceWithDigits("").map(_.collect { case record: Node.Record => record })
+        _       <- TestClock.adjust(5.minutes)
+        _       <- ZIO.foreach(records)(call.sendRecordingAbsent)
+        asked   <- call.advance
+        last    <- call.advance
+      } yield assertTrue(records.length == 1, pressToContinue(asked).isDefined, last == say("Goodbye."))
+    },
+    test("pressing the key the caller is asked for resumes the call where it was") {
+      for {
+        call    <- TestCall(menu, presenceCheck = Some(5.minutes))
+        _       <- call.advance
+        _       <- TestClock.adjust(5.minutes)
+        asked   <- call.advanceWithDigits("")
+        resumed <- call.advanceWithDigits(pressToContinue(asked).mkString)
+        again   <- call.advance
+        prompt   = resumed.collect { case gather: Node.Gather => gather.children }.flatten
+      } yield assertTrue(
+        pressToContinue(asked).isDefined,
+        resumed.startsWith(say("Please make a selection")),
+        say("Main menu").forall(prompt.contains(_)),
+        asksForDigits(again)
+      )
+    },
+    test("the key asked for resumes the call even if the limit is zero") {
+      for {
+        call    <- TestCall(menu, presenceCheck = Some(Duration.Zero))
+        asked   <- call.advance
+        resumed <- call.advanceWithDigits(pressToContinue(asked).mkString)
+      } yield assertTrue(pressToContinue(asked).isDefined, asksForDigits(resumed), pressToContinue(resumed).isEmpty)
+    },
+    test("a caller is asked if the limit passes while their recording is awaited") {
+      val recordThenMenu = new CallTree.Record {
+        override def handle(url: URL, terminator: Option[RecordingResult.Terminator]): CallTree.Callback =
+          ZIO.succeed(menu)
+      }
+      for {
+        call    <- TestCall(recordThenMenu, presenceCheck = Some(3.seconds))
+        record  <- call.advanceToRecord
+        waiting <- call.advance.fork
+        _       <- TestClock.adjust(4.seconds)
+        _       <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        asked   <- waiting.join
+      } yield assertTrue(pressToContinue(asked).isDefined)
+    },
+    test("a recording that reaches its maximum length doesn't count as a key press") {
+      lazy val again: CallTree.Record = new CallTree.Record {
+        override def handle(url: URL, terminator: Option[RecordingResult.Terminator]): CallTree.Callback =
+          ZIO.succeed(again)
+      }
+      for {
+        call   <- TestCall(again, presenceCheck = Some(5.minutes))
+        record <- call.advanceToRecord
+        _      <- call.sendRecordingCompleted(record, "https://example.com/recording")
+        _      <- TestClock.adjust(5.minutes)
+        asked  <- call.advanceWithDigits("timeout")
+      } yield assertTrue(pressToContinue(asked).isDefined)
+    },
+    test("a payment that shows keys were pressed puts off asking the caller whether they are there") {
+      val payThenMenu                         = new CallTree.Pay.OneTime("Order") {
+        override def handle(paymentResult: PaymentResult): CallTree.Callback = ZIO.succeed(menu)
+      }
+      def isAskedAfter(result: PaymentResult) =
+        for {
+          call <- TestCall(payThenMenu, presenceCheck = Some(5.minutes))
+          _    <- call.advance
+          _    <- TestClock.adjust(5.minutes)
+          next <- call.advanceWithPaymentResult(result)
+        } yield pressToContinue(next).isDefined
+      for {
+        paid        <- isAskedAfter(PaymentResult.Success("token", None, None, None, None, None))
+        interrupted <- isAskedAfter(PaymentResult.Failure.CallerInterruptedWithStar)
+        failed      <- isAskedAfter(PaymentResult.Failure.TooManyFailedAttempts)
+      } yield assertTrue(!paid, !interrupted, failed)
+    },
+    test("pressing a key other than the one asked for ends the call") {
+      for {
+        call  <- TestCall(menu, presenceCheck = Some(5.minutes))
+        _     <- call.advance
+        _     <- TestClock.adjust(5.minutes)
+        asked <- call.advance
+        last  <- call.advanceWithDigits(pressToContinue(asked).map(key => (key.toInt % 9 + 1).toString).mkString)
+      } yield assertTrue(last == say("Goodbye."))
+    },
+    test("a key press puts off asking the caller whether they are there") {
+      for {
+        call    <- TestCall(menu, presenceCheck = Some(5.minutes))
+        _       <- call.advance
+        _       <- TestClock.adjust(4.minutes)
+        _       <- call.advanceWithDigits("9")
+        _       <- TestClock.adjust(4.minutes)
+        repeats <- call.advance
+      } yield assertTrue(pressToContinue(repeats).isEmpty)
+    },
+    test("without a presence check, a silent caller is never asked") {
+      for {
+        call    <- TestCall(menu)
+        _       <- call.advance
+        _       <- TestClock.adjust(1.day)
+        repeats <- call.advance
+      } yield assertTrue(pressToContinue(repeats).isEmpty, asksForDigits(repeats))
     }
   ) @@ TestAspect.timeout(30.seconds)
 }

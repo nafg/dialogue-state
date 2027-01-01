@@ -1,23 +1,36 @@
 package io.github.nafg.dialoguestate
 
+import java.time.Instant
 import java.util.concurrent.TimeoutException
 
 import zio.http.*
-import zio.{IO, Ref, Task, UIO, ZIO, ZLayer, durationInt}
+import zio.prelude.data.Optional
+import zio.{Clock, Duration, IO, Random, Ref, Task, UIO, ZIO, ZLayer, durationInt}
 
 /** @param serveCallsPage
   *   Whether to serve `calls`, a page for debugging. Anyone can open it, so only turn it on in development.
+  * @param presenceCheck
+  *   How long a call may go without a key press before the caller is asked to press a key to continue. If they don't
+  *   press it, the call ends. `None` never asks.
   */
 abstract class CallStateServer(
   rootPath: Path,
   mainCallTree: CallTree.Callback,
   requestVerificationMiddlewareService: RequestVerificationMiddlewareService,
-  serveCallsPage: Boolean = false
+  serveCallsPage: Boolean = false,
+  presenceCheck: Option[Duration] = None
 ) {
-  protected class CallsStates(val states: Ref[Map[String, CallState]])
+
+  /** @param lastKeyPresses
+    *   When the caller last pressed a key, or when the call began if they haven't. Only kept if there is a
+    *   [[presenceCheck]].
+    */
+  protected class CallsStates(val states: Ref[Map[String, CallState]], val lastKeyPresses: Ref[Map[String, Instant]])
 
   protected def makeCallsStates: UIO[CallsStates] =
-    Ref.make(Map.empty[String, CallState]).map(new CallsStates(_))
+    Ref
+      .make(Map.empty[String, CallState])
+      .zipWith(Ref.make(Map.empty[String, Instant]))(new CallsStates(_, _))
 
   protected type Result <: ResultBase
 
@@ -50,15 +63,37 @@ abstract class CallStateServer(
   /** Whether the call has ended, so that this is the last request for it */
   protected def isCallOver(queryParams: QueryParams): Boolean
 
+  /** Asks the caller to press `key`, and goes on with `resume` if they do */
+  private class PresenceQuestion(key: Int, resume: CallTree)
+      extends CallTree.Gather(finishOnKey = Optional.Absent, numDigits = 1, timeout = 10) {
+    override def message: CallTree.NoContinuation    = CallTree.Say(s"Are you still there? Press $key to continue.")
+    override def handle: String => CallTree.Callback = digits =>
+      ZIO.succeed(if (digits == key.toString) resume else CallTree.Say("Goodbye."))
+  }
+
+  /** Puts a [[PresenceQuestion]] before `tree`, unless nothing in it waits for the provider to come back */
+  private def checkPresence(tree: CallTree): UIO[CallTree] =
+    tree match {
+      case _: CallTree.NoContinuation => ZIO.succeed(tree)
+      case _                          => Random.nextIntBetween(1, 10).map(new PresenceQuestion(_, tree))
+    }
+
   private def interpretState(
     callState: CallState,
-    queryParams: QueryParams
+    queryParams: QueryParams,
+    presenceCheckDueAt: Option[Instant]
   ): ZIO[CallInfo, Either[String, Throwable], Result] = {
     def postHandle(callback: CallTree.Callback): ZIO[CallInfo, Right[Nothing, Throwable], Result] =
       callback
         .catchAll {
           case Left(str)        => ZIO.succeed(CallTree.Say(str) &: CallTree.Pause() &: callState.callTree)
           case Right(throwable) => ZIO.fail(Right(throwable))
+        }
+        // The time is read only now, because waiting for a recording takes a while
+        .flatMap { tree =>
+          Clock.instant.flatMap { now =>
+            if (presenceCheckDueAt.exists(!now.isBefore(_))) checkPresence(tree) else ZIO.succeed(tree)
+          }
         }
         .flatMap(interpretTree)
 
@@ -92,6 +127,9 @@ abstract class CallStateServer(
 
     callState match {
       case CallState.Ready(tree)                                         => postHandle(ZIO.succeed(tree))
+      case CallState.AwaitingDigits(check: PresenceQuestion)             =>
+        // Unlike other gathers, silence is an answer here, so it isn't asked again
+        postHandle(check.handle(gatherResult(queryParams).getOrElse("")))
       case CallState.AwaitingDigits(tree)                                =>
         postHandle(
           ZIO
@@ -112,6 +150,49 @@ abstract class CallStateServer(
         }
     }
   }
+
+  /** Whether the caller pressed a key since the previous request */
+  private def hasKeyPress(callState: CallState, queryParams: QueryParams): UIO[Boolean] =
+    callState match {
+      case _: CallState.AwaitingPayment =>
+        paymentResult(queryParams).fold(
+          _ => false,
+          {
+            case _: PaymentResult.Success | PaymentResult.Failure.CallerInterruptedWithStar => true
+            case _                                                                          => false
+          }
+        )
+      case _: CallState.AwaitingDigits  => ZIO.succeed(gatherResult(queryParams).exists(_.nonEmpty))
+      // Not just any `Digits`: Twilio sends "timeout" for a recording that reached its maximum length
+      case _: CallState.AwaitingRecording | _: CallState.AwaitingTranscribedRecording =>
+        ZIO.succeed(recordingTerminator(queryParams).exists {
+          case RecordingResult.Terminator.Key(_) => true
+          case RecordingResult.Terminator.Hangup => false
+        })
+      case _: CallState.Ready                                                         => ZIO.succeed(false)
+    }
+
+  /** Keeps track of the call's last key press, and returns when to check presence, or `None` if this request must not
+    * lead to a check, as when it comes with a key press
+    */
+  private def trackPresence(
+    callsStates: CallsStates,
+    callId: String,
+    callState: CallState,
+    queryParams: QueryParams
+  ): UIO[Option[Instant]] =
+    presenceCheck match {
+      case Some(limit) if !isCallOver(queryParams) =>
+        for {
+          pressed <- hasKeyPress(callState, queryParams)
+          now     <- Clock.instant
+          last    <- callsStates.lastKeyPresses.modify { map =>
+                       val last = if (pressed) now else map.getOrElse(callId, now)
+                       (last, map.updated(callId, last))
+                     }
+        } yield Option.unless(pressed)(last.plus(limit))
+      case _                                       => ZIO.none
+    }
 
   protected def callInfo(request: Request): Task[CallInfo]
 
@@ -142,14 +223,18 @@ abstract class CallStateServer(
       callState <- callsStates.states.get
                      .map(_.get(callInfo.callId))
                      .someOrElseZIO(mainCallTree.map(CallState.Ready(_): CallState))
-      result    <- interpretState(callState, params)
+      dueAt     <- trackPresence(callsStates, callInfo.callId, callState, params)
+      result    <- interpretState(callState, params, dueAt)
       _         <- callsStates.states.update { map =>
                      result.nextCallState match {
                        case Some(tree) => map + (callInfo.callId -> tree)
                        case None       => map - callInfo.callId
                      }
                    }
+      _         <- callsStates.lastKeyPresses.update(_ - callInfo.callId).when(result.nextCallState.isEmpty)
     } yield result)
+      // The last request for a call may fail, and nothing comes after it to clean up
+      .ensuring(callsStates.lastKeyPresses.update(_ - callInfo.callId).when(isCallOver(params)))
       .provide(ZLayer.succeed(callInfo))
 
   private def callEndpoint(callsStates: CallsStates): Routes[Any, Throwable] = Routes(
